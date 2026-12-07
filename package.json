@@ -9,7 +9,9 @@
     "lint": "oxlint",
     "bake:lighting": "node scripts\\bake-room-lighting.ts",
     "test:lighting": "node --test scripts\\room-lighting.test.ts",
-    "preview": "vite preview"
+    "test:venues": "node --test scripts\\venues.test.ts",
+    "preview": "vite preview",
+    "test:click-track": "node --test scripts\\\\click-track.test.ts"
   },
   "dependencies": {
     "react": "^19.2.8",

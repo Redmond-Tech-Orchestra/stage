@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { venues } from './Venues.ts'
 
 export const roomHeight = 31
 export const stageOffset = 2.25
@@ -6,12 +7,7 @@ export const roomOutline = [
   [-37, -80], [50, -80], [50, 80], [-50, 80],
   [-50, -60], [-40, -60], [-40, -63], [-37, -63],
 ]
-export const stageTiers = [
-  { width: 48, depth: 16, height: 6, z: -72 },
-  { width: 48, depth: 8, height: 5, z: -60 },
-  { width: 48, depth: 8, height: 4, z: -52 },
-  { width: 54, depth: 8, height: 32 / 12, z: -44 },
-]
+export const stageTiers = venues.meydenbauer.tiers
 export const fohBarCenters = [-18, 18]
 export const stageWashTargets = [
   { x: -12, y: 4, z: -45.75 },

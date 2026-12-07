@@ -3,11 +3,13 @@ import { createPortal } from 'react-dom'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import SceneSelector, { type StageScene } from './StageScenes'
+import { crossroadsCompact, doubleBassSpace, musicianGroupSeats, musicianRowSeats, stringDeskChairPositions, venues, type VenueDefinition } from './Venues'
 import { applyRoomLightmapLevel, attachRoomLightmap } from './RoomLighting'
+import { aimCamera, computeFlightMovement, flightNavigationKeys, lookDragThreshold } from './FlightNavigation'
 import {
   ceilingColumns, ceilingZones, createCeilingSpotlight, createStageSpotlight, fohBarCenters,
   fullHouseLightIntensity, roomHeight, roomOutline, roomWallAt, stageCeilingMinimum,
-  stageOffset, stageTiers, stageWashTargets,
+  stageOffset, stageWashTargets,
 } from './RoomLightingLayout'
 
 export type VenueSeatKind = 'regular' | 'wheelchair' | 'companion'
@@ -27,6 +29,7 @@ export type VenueSeat = {
 }
 
 type Venue3DProps = {
+  venue: VenueDefinition
   seats: VenueSeat[]
   audienceTotal: number
   totalCapacity: number
@@ -41,7 +44,8 @@ const cameraRoomBounds = [
   new THREE.Box3(new THREE.Vector3(-39.5, 0.5, -62.5), new THREE.Vector3(49.5, roomHeight - 0.5, 79.5)),
   new THREE.Box3(new THREE.Vector3(-49.5, 0.5, -59.5), new THREE.Vector3(49.5, roomHeight - 0.5, 79.5)),
 ]
-const constrainCameraPosition = (position: THREE.Vector3) => {
+const constrainCameraPosition = (position: THREE.Vector3, venue: VenueDefinition) => {
+  if (venue.schematic) return
   if (cameraRoomBounds.some((bounds) => bounds.containsPoint(position))) return
   const candidate = new THREE.Vector3()
   const nearest = new THREE.Vector3()
@@ -63,22 +67,6 @@ const videoAspect = 16 / 9
 const cameraViewportFov = (focalLength: number, viewportAspect: number) => {
   const frameHeightFraction = Math.min(1, viewportAspect / videoAspect)
   return THREE.MathUtils.radToDeg(2 * Math.atan((36 / videoAspect / (2 * focalLength)) / frameHeightFraction))
-}
-
-const aimCamera = (
-  camera: THREE.PerspectiveCamera,
-  target: THREE.Vector3,
-  deltaX: number,
-  deltaY: number,
-  viewportHeight: number,
-) => {
-  const distance = camera.position.distanceTo(target)
-  const rotation = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ')
-  const sensitivity = Math.PI / Math.max(viewportHeight, 1)
-  rotation.y -= deltaX * sensitivity
-  rotation.x = THREE.MathUtils.clamp(rotation.x - deltaY * sensitivity, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01)
-  camera.quaternion.setFromEuler(rotation)
-  target.set(0, 0, -1).applyQuaternion(camera.quaternion).multiplyScalar(distance).add(camera.position)
 }
 
 const zoneStart: Record<VenueSeat['zone'], number> = {
@@ -110,7 +98,8 @@ const orchestraColors: Record<string, number> = {
   Tuba: 0xf0db87,
 }
 
-const disposeObject = (object: THREE.Object3D) => {
+// oxlint-disable-next-line react/only-export-components
+export const disposeObject = (object: THREE.Object3D) => {
   object.traverse((child) => {
     if (child instanceof THREE.SpotLight) child.dispose()
     if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
@@ -153,18 +142,19 @@ const createWheelchairTexture = () => {
   return texture
 }
 
-const createStage = (scene: StageScene = 'barber') => {
+const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venues.meydenbauer) => {
   const stage = new THREE.Group()
   stage.name = 'Tiered stage with orchestra seating'
-  const tiers = stageTiers
+  const tiers = venue.tiers
 
   tiers.forEach((tier) => {
     const geometry = new THREE.BoxGeometry(tier.width, tier.height, tier.depth)
     const material = new THREE.MeshStandardMaterial({
-      color: 0x343936,
+      color: venue.id === 'crossroads' ? 0xb58a5d : 0x343936,
       roughness: 0.88,
     })
     const platform = new THREE.Mesh(geometry, material)
+    platform.name = 'Stage deck'
     platform.position.set(0, tier.height / 2, tier.z)
     platform.receiveShadow = true
     platform.castShadow = true
@@ -178,6 +168,7 @@ const createStage = (scene: StageScene = 'barber') => {
     const heightLabel = deckHeight === 32 / 12 ? '2 ft 8 in' : `${deckHeight}-foot`
     stairs.name = `Stage-${side === 1 ? 'left' : 'right'} stairs to ${heightLabel} tier (schematic)`
     stairs.position.set(side * edgeX, 0, z)
+    stairs.userData.planInfrastructure = true
     const stairCount = Math.ceil(deckHeight / 0.5)
     stairs.userData.stairCount = stairCount
     for (let index = 0; index < stairCount; index++) {
@@ -190,10 +181,12 @@ const createStage = (scene: StageScene = 'barber') => {
     }
     stage.add(stairs)
   }
-  addStageStairs(5, -60)
-  addStageStairs(6, -76)
-  addStageStairs(32 / 12, -44, 2, 27, 1)
-  addStageStairs(32 / 12, -44, 2, 27, -1)
+  if (!venue.schematic) {
+    addStageStairs(5, -60)
+    addStageStairs(6, -76)
+    addStageStairs(32 / 12, -44, 2, 27, 1)
+    addStageStairs(32 / 12, -44, 2, 27, -1)
+  }
 
   const railingMaterial = new THREE.MeshStandardMaterial({
     color: 0x242827,
@@ -231,6 +224,7 @@ const createStage = (scene: StageScene = 'barber') => {
     })
   }
   tiers.forEach((tier) => {
+    if (venue.schematic) return
     if (tier.height === 32 / 12) return
     ;[-1, 1].forEach((side) => {
       const x = side * (tier.width / 2 - 0.12)
@@ -245,35 +239,41 @@ const createStage = (scene: StageScene = 'barber') => {
       }
     })
   })
-  addRailing(-23.88, -79.88, 23.88, -79.88, 6)
+  if (!venue.schematic) addRailing(-23.88, -79.88, 23.88, -79.88, 6)
 
-  const conductorPosition = new THREE.Vector3(0, 32 / 12, -44)
+  const conductorPosition = new THREE.Vector3(0, venue.schematic ? tiers[0].height : 32 / 12, -44)
   const podiumMaterial = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 })
   const podiumBaseWidth = 1 / 0.3048
-  const podiumBaseHeight = 10.8 / 12
+  const podiumBaseHeight = venue.id === 'crossroads' ? 0 : 10.8 / 12
   const podiumTopWidth = 30 / 12
   const podiumTopHeight = 8 / 12
-  const podiumBase = new THREE.Mesh(
-    new THREE.BoxGeometry(podiumBaseWidth, podiumBaseHeight, podiumBaseWidth),
-    podiumMaterial,
-  )
-  podiumBase.name = 'Conductor podium base: 1 meter square, 10.8 inches tall'
-  podiumBase.position.set(0, conductorPosition.y + podiumBaseHeight / 2, conductorPosition.z)
+  const podiumWidth = podiumBaseHeight > 0 ? podiumBaseWidth : podiumTopWidth
+  if (podiumBaseHeight > 0) {
+    const podiumBase = new THREE.Mesh(
+      new THREE.BoxGeometry(podiumBaseWidth, podiumBaseHeight, podiumBaseWidth),
+      podiumMaterial,
+    )
+    podiumBase.name = 'Conductor podium base: 1 meter square, 10.8 inches tall'
+    podiumBase.userData.planInfrastructure = true
+    podiumBase.position.set(0, conductorPosition.y + podiumBaseHeight / 2, conductorPosition.z)
+    podiumBase.receiveShadow = true
+    podiumBase.castShadow = true
+    stage.add(podiumBase)
+  }
   const podiumTop = new THREE.Mesh(
     new THREE.BoxGeometry(podiumTopWidth, podiumTopHeight, podiumTopWidth),
     podiumMaterial,
   )
   podiumTop.name = 'Conductor podium upper layer: 30 inches square, 8 inches tall'
+  podiumTop.userData.planInfrastructure = true
   podiumTop.position.set(
     0,
     conductorPosition.y + podiumBaseHeight + podiumTopHeight / 2,
     conductorPosition.z,
   )
-  ;[podiumBase, podiumTop].forEach((layer) => {
-    layer.receiveShadow = true
-    layer.castShadow = true
-    stage.add(layer)
-  })
+  podiumTop.receiveShadow = true
+  podiumTop.castShadow = true
+  stage.add(podiumTop)
 
   const mannequin = new THREE.Group()
   mannequin.name = 'Conductor mannequin: 5 feet 5 inches plus 1-inch soles'
@@ -331,7 +331,7 @@ const createStage = (scene: StageScene = 'barber') => {
   stage.add(mannequin)
 
   const soloistPosition = new THREE.Vector3(-4.25, 32 / 12, -43.3)
-  if (scene === 'barber') {
+  if (venue.pieceScenes && scene === 'barber') {
     const soloist = mannequin.clone()
     soloist.name = 'Violin soloist'
     soloist.position.copy(soloistPosition)
@@ -440,6 +440,7 @@ const createStage = (scene: StageScene = 'barber') => {
     x: number,
     stageHeight: number,
     z: number,
+    yaw = 0,
   ) => {
     let upholstery = sectionMaterials.get('Basses')
     if (!upholstery) {
@@ -469,6 +470,7 @@ const createStage = (scene: StageScene = 'barber') => {
     stool.add(footrest)
 
     stool.position.set(x, stageHeight, z)
+    stool.rotation.y = yaw
     stage.add(stool)
   }
 
@@ -553,7 +555,7 @@ const createStage = (scene: StageScene = 'barber') => {
     stage.add(keyboard)
   }
 
-  const addHarp = (x: number, z: number) => {
+  const addHarp = (x: number, z: number, stageHeight = 5) => {
     const harp = new THREE.Group()
     harp.name = 'Concert harp'
     harp.userData.orchestraSection = 'Harps'
@@ -607,7 +609,7 @@ const createStage = (scene: StageScene = 'barber') => {
       stringMaterial,
     ))
 
-    harp.position.set(x, 5, z)
+    harp.position.set(x, stageHeight, z)
     harp.rotation.y = Math.atan2(
       z - conductorPosition.z,
       conductorPosition.x - x,
@@ -710,7 +712,7 @@ const createStage = (scene: StageScene = 'barber') => {
     roughness: 0.3,
   })
 
-  const addConcertBassDrum = (x: number, z: number) => {
+  const addConcertBassDrum = (x: number, z: number, stageHeight = 6, yaw = 0) => {
     const drum = new THREE.Group()
     drum.name = 'Yamaha 7000 concert bass drum'
     const radius = 32 / 24
@@ -749,7 +751,8 @@ const createStage = (scene: StageScene = 'barber') => {
     )
     base.position.y = 0.08
     drum.add(base)
-    drum.position.set(x, 6, z)
+    drum.position.set(x, stageHeight, z)
+    drum.rotation.y = yaw
     stage.add(drum)
   }
 
@@ -783,7 +786,9 @@ const createStage = (scene: StageScene = 'barber') => {
     stage.add(snare)
   }
 
-  const addCymbalStand = (name: 'Suspended cymbal' | 'Hi-hat', x: number, z: number) => {
+  const addCymbalStand = (
+    name: 'Suspended cymbal' | 'Hi-hat', x: number, z: number, stageHeight = 6, yaw = 0,
+  ) => {
     const cymbal = new THREE.Group()
     cymbal.name = name
     const isHiHat = name === 'Hi-hat'
@@ -815,7 +820,8 @@ const createStage = (scene: StageScene = 'barber') => {
       pedal.position.set(0, 0.1, 0.4)
       cymbal.add(pedal)
     }
-    cymbal.position.set(x, 6, z)
+    cymbal.position.set(x, stageHeight, z)
+    cymbal.rotation.y = yaw
     stage.add(cymbal)
   }
 
@@ -846,7 +852,7 @@ const createStage = (scene: StageScene = 'barber') => {
     stage.add(tamTam)
   }
 
-  const addCrashCymbals = (x: number, z: number) => {
+  const addCrashCymbals = (x: number, z: number, stageHeight = 6, yaw = 0) => {
     const cymbals = new THREE.Group()
     cymbals.name = 'Crash cymbals on stand'
     ;[-0.46, 0.46].forEach((offsetX) => {
@@ -867,8 +873,71 @@ const createStage = (scene: StageScene = 'barber') => {
     const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 3), percussionFrameMaterial)
     foot.position.y = 0.04
     cymbals.add(pole, rack, foot)
-    cymbals.position.set(x, 6, z)
+    cymbals.position.set(x, stageHeight, z)
+    cymbals.rotation.y = yaw
     stage.add(cymbals)
+  }
+
+  const addSmallPercussion = (
+    name: 'Triangle' | 'Mark tree', x: number, z: number, stageHeight = 6, yaw = 0,
+  ) => {
+    const instrument = new THREE.Group()
+    instrument.name = name
+    const addRod = (
+      start: THREE.Vector3, end: THREE.Vector3, radius: number, material: THREE.Material,
+    ) => {
+      const direction = end.clone().sub(start)
+      const rod = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius, radius, direction.length(), 8), material,
+      )
+      rod.position.copy(start).add(end).multiplyScalar(0.5)
+      rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize())
+      rod.castShadow = true
+      instrument.add(rod)
+    }
+    addRod(new THREE.Vector3(0, 0.05, 0), new THREE.Vector3(0, 4.1, 0), 0.035, percussionFrameMaterial)
+    ;[0, 2 * Math.PI / 3, 4 * Math.PI / 3].forEach((angle) => {
+      addRod(
+        new THREE.Vector3(0, 0.2, 0),
+        new THREE.Vector3(Math.cos(angle) * 0.6, 0.04, Math.sin(angle) * 0.6),
+        0.03, percussionFrameMaterial,
+      )
+    })
+    if (name === 'Triangle') {
+      const metal = new THREE.MeshStandardMaterial({
+        color: 0xc7ced0, metalness: 0.8, roughness: 0.3,
+      })
+      addRod(new THREE.Vector3(0, 4.1, 0), new THREE.Vector3(0, 4.1, 0.4), 0.025, percussionFrameMaterial)
+      addRod(new THREE.Vector3(0, 4.1, 0.4), new THREE.Vector3(0, 3.9, 0.4), 0.008, percussionFrameMaterial)
+      const top = new THREE.Vector3(0, 3.9, 0.4)
+      const left = new THREE.Vector3(-1 / 3, 3.32, 0.4)
+      const right = new THREE.Vector3(1 / 3, 3.32, 0.4)
+      addRod(top, left, 0.025, metal)
+      addRod(left, right, 0.025, metal)
+      addRod(new THREE.Vector3(0.29, 3.4, 0.4), top, 0.025, metal)
+    } else {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.12), percussionFrameMaterial)
+      rail.position.y = 4.1
+      rail.castShadow = true
+      instrument.add(rail)
+      for (let index = 0; index < 25; index++) {
+        const tubeX = -1.1 + index * 2.2 / 24
+        const length = 0.5 + index * 0.75 / 24
+        addRod(
+          new THREE.Vector3(tubeX, 4.04, 0),
+          new THREE.Vector3(tubeX, 3.92, 0),
+          0.008, percussionFrameMaterial,
+        )
+        addRod(
+          new THREE.Vector3(tubeX, 3.92, 0),
+          new THREE.Vector3(tubeX, 3.92 - length, 0),
+          0.025, percussionMetalMaterial,
+        )
+      }
+    }
+    instrument.position.set(x, stageHeight, z)
+    instrument.rotation.y = yaw
+    stage.add(instrument)
   }
 
   const addCongas = (x: number, z: number) => {
@@ -1130,7 +1199,7 @@ const createStage = (scene: StageScene = 'barber') => {
     'Conductor',
     conductorPosition.x,
     conductorPosition.y,
-    conductorPosition.z - podiumBaseWidth / 2 - 0.8,
+    conductorPosition.z - podiumWidth / 2 - 0.8,
     0,
     0,
     podiumBaseHeight + podiumTopHeight + soleHeight + legHeight,
@@ -1139,23 +1208,649 @@ const createStage = (scene: StageScene = 'barber') => {
   )
   conductorStand.name = 'Conductor music stand'
 
-  const firstViolinXs = [-20.5, -17.5, -14.5, -11.5, -8.5, -5.5, -2.5]
   const addArcedStringDesk = (
     section: string, color: number, x: number, z: number, single = false,
-    principal = false, facingYaw?: number, setback = 0,
+    principal = false, facingYaw?: number, setback = 0, stageHeight = 4,
   ) => {
     const yaw = facingYaw ?? Math.atan2(x - conductorPosition.x, z - conductorPosition.z)
-    const sideways = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw))
     const deskZ = z - setback
-    const center = new THREE.Vector3(x, 4, deskZ)
-    ;(single ? [0] : [-1.4, 1.4]).forEach((offset) => {
-      const position = center.clone().addScaledVector(sideways, offset)
-      addChair(section, color, position.x, 4, position.z, false, yaw)
+    const positions = stringDeskChairPositions({ x, z: deskZ, players: single ? 1 : 2 }, yaw)
+    positions.forEach((position) => {
+      addChair(section, color, position.x, stageHeight, position.z, false, yaw)
     })
-    const stand = addMusicStand(section, x, 4, deskZ, yaw, single ? 1.6 : 1.35)
+    const stand = addMusicStand(section, x, stageHeight, deskZ, yaw, single ? 1.6 : 1.35)
     stand.userData.principalDesk = principal
     if (single) stand.name = `${section} individual music stand`
   }
+
+  const micStandMaterial = new THREE.MeshStandardMaterial({
+    color: 0x181d1b, metalness: 0.55, roughness: 0.4,
+  })
+  const micMaterial = new THREE.MeshStandardMaterial({
+    color: 0xb6bec1, metalness: 0.65, roughness: 0.3,
+  })
+  // DJI stage camera and conductor phone on one pole, between the conductor and the center winds.
+  const addStageCameraRig = (floorHeight: number, tiltDegrees = 15) => {
+    const windsCameraRig = new THREE.Group()
+    windsCameraRig.name = 'Stage camera facing center winds'
+    windsCameraRig.userData.planInfrastructure = true
+    windsCameraRig.position.set(0, floorHeight, -54)
+    const windsCamera = new THREE.Group()
+    windsCamera.name = 'Stage camera facing center winds'
+    windsCamera.userData.cameraView = true
+    windsCamera.userData.focalLength = 36 / (2 * Math.tan(THREE.MathUtils.degToRad(120 / 2)))
+    windsCamera.userData.horizontalFov = 120
+    windsCamera.position.set(0, 6, 0)
+    windsCamera.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 0, -1),
+      new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(tiltDegrees)), -Math.cos(THREE.MathUtils.degToRad(tiltDegrees))),
+    )
+    const stageCameraBody = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.12), micStandMaterial)
+    const stageCameraLens = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 16), micMaterial)
+    stageCameraLens.rotation.x = Math.PI / 2
+    stageCameraLens.position.z = -0.08
+    windsCamera.add(stageCameraBody, stageCameraLens)
+    windsCameraRig.add(windsCamera)
+    const cameraPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 5.92, 10), micStandMaterial)
+    cameraPole.position.y = 2.96
+    cameraPole.castShadow = true
+    windsCameraRig.add(cameraPole)
+    const conductorCamera = new THREE.Group()
+    conductorCamera.name = 'Phone camera facing conductor'
+    conductorCamera.userData.cameraView = true
+    conductorCamera.userData.focalLength = 26
+    conductorCamera.userData.lensOffset = 0.06
+    conductorCamera.position.set(0, 5.75, 0.12)
+    conductorCamera.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 0, -1),
+      mannequin.position.clone().add(new THREE.Vector3(0, torso.position.y, 0))
+        .sub(windsCameraRig.position).sub(conductorCamera.position).normalize(),
+    )
+    const phoneBody = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, 0.035), micStandMaterial)
+    const phoneLens = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.02, 16), micMaterial)
+    phoneLens.rotation.x = Math.PI / 2
+    phoneLens.position.z = -0.0275
+    conductorCamera.add(phoneBody, phoneLens)
+    const phoneMount = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.12), micStandMaterial)
+    phoneMount.position.set(0, conductorCamera.position.y, 0.06)
+    windsCameraRig.add(conductorCamera, phoneMount)
+    stage.add(windsCameraRig)
+  }
+
+  const addMicrophone = (
+    name: string,
+    base: THREE.Vector3,
+    height: number,
+    boomOffset: THREE.Vector3,
+    target: THREE.Vector3,
+    pencil = false,
+    stereo = false,
+    handheld = false,
+  ) => {
+    const stand = new THREE.Group()
+    stand.name = name
+    stand.userData.orchestraSection = name
+    stand.userData.microphoneStand = true
+    stand.userData.polarPattern = 'cardioid'
+    stand.userData.aimTarget = target.clone()
+    stand.position.copy(base)
+    const addTube = (start: THREE.Vector3, end: THREE.Vector3, radius: number) => {
+      const direction = end.clone().sub(start)
+      const tube = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius, radius, direction.length(), 10),
+        micStandMaterial,
+      )
+      tube.position.copy(start).add(end).multiplyScalar(0.5)
+      tube.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize())
+      tube.castShadow = true
+      stand.add(tube)
+    }
+    ;[0, 2 * Math.PI / 3, 4 * Math.PI / 3].forEach((angle) => {
+      addTube(
+        new THREE.Vector3(0, 0.22, 0),
+        new THREE.Vector3(Math.cos(angle) * 0.55, 0.04, Math.sin(angle) * 0.55),
+        0.04,
+      )
+    })
+    const poleTop = new THREE.Vector3(0, height, 0)
+    const capsulePosition = poleTop.clone().add(boomOffset)
+    addTube(new THREE.Vector3(0, 0.05, 0), poleTop, 0.035)
+    if (boomOffset.lengthSq() > 0) addTube(poleTop, capsulePosition, 0.025)
+    if (stereo) {
+      stand.userData.stereoTechnique = 'Spaced inward-facing pair: 1 foot, 45 degrees inward each'
+      const centerDirection = target.clone().sub(base).sub(capsulePosition).setY(0).normalize()
+      const sideways = new THREE.Vector3().crossVectors(centerDirection, new THREE.Vector3(0, 1, 0)).normalize()
+      ;[-1, 1].forEach((side) => {
+        const direction = centerDirection.clone().applyAxisAngle(
+          new THREE.Vector3(0, 1, 0), side * Math.PI / 4,
+        )
+        const microphone = new THREE.Group()
+        microphone.name = 'AKG C414 inward-facing cardioid microphone'
+        microphone.position.copy(capsulePosition).addScaledVector(sideways, side * 0.5)
+        const bodyDirection = new THREE.Vector3(0, 1, 0)
+        const bodyRight = new THREE.Vector3().crossVectors(bodyDirection, direction).normalize()
+        microphone.quaternion.setFromRotationMatrix(
+          new THREE.Matrix4().makeBasis(bodyRight, bodyDirection, direction),
+        )
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.32, 0.12), micStandMaterial)
+        body.position.y = -0.28
+        const grille = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.24, 0.14), micMaterial)
+        grille.position.y = 0
+        body.castShadow = true
+        grille.castShadow = true
+        microphone.add(body, grille)
+        stand.add(microphone)
+        const mount = new THREE.Vector3(0, -0.44, 0)
+          .applyQuaternion(microphone.quaternion).add(microphone.position)
+        const barEnd = poleTop.clone().add(new THREE.Vector3(0, -0.65, 0))
+          .addScaledVector(sideways, side * 0.5)
+        addTube(barEnd, mount, 0.025)
+        addTube(poleTop.clone().add(new THREE.Vector3(0, -0.65, 0)), barEnd, 0.025)
+        addTube(poleTop, poleTop.clone().add(new THREE.Vector3(0, -0.65, 0)), 0.025)
+      })
+    } else if (handheld) {
+      const direction = target.clone().sub(base).sub(capsulePosition).normalize()
+      const microphone = new THREE.Group()
+      microphone.name = 'SM58-style handheld speaking microphone'
+      microphone.position.copy(capsulePosition)
+      microphone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction)
+      const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.04, 0.4, 12), micStandMaterial,
+      )
+      body.position.y = 0.2
+      const grille = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12), micMaterial)
+      grille.position.y = 0.45
+      body.castShadow = true
+      grille.castShadow = true
+      microphone.add(body, grille)
+      stand.add(microphone)
+    } else {
+      const direction = target.clone().sub(base).sub(capsulePosition).normalize()
+      const microphone = new THREE.Mesh(
+        new THREE.CylinderGeometry(pencil ? 0.035 : 0.075, pencil ? 0.035 : 0.075, pencil ? 0.45 : 0.65, 12),
+        micMaterial,
+      )
+      microphone.name = pencil ? 'Pencil microphone' : 'Condenser microphone'
+      microphone.position.copy(capsulePosition).addScaledVector(direction, (pencil ? 0.45 : 0.65) / 2)
+      microphone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction)
+      microphone.castShadow = true
+      stand.add(microphone)
+    }
+    stage.add(stand)
+    return stand
+  }
+
+  if (venue.schematic) {
+    const height = tiers[0].height
+    if (venue.audioHub) {
+      const { x, z, width, depth } = venue.audioHub
+      const hub = new THREE.Group()
+      hub.name = 'Audio hub: two-tier cart with laptop, interface, recorder, strings amp'
+      hub.userData.planInfrastructure = true
+      hub.userData.planFootprint = { width, depth }
+      hub.position.set(x, height, z)
+      const material = new THREE.MeshStandardMaterial({ color: 0x6f7880, roughness: 0.85 })
+      const casterMaterial = new THREE.MeshStandardMaterial({ color: 0x1d2226, roughness: 0.6 })
+      // Utility cart: lipped shelves at about 9 and 33 in, corner posts and casters.
+      for (const shelfY of [0.75, 2.75]) {
+        const shelf = new THREE.Mesh(new THREE.BoxGeometry(width, 0.1, depth), material)
+        shelf.position.y = shelfY
+        hub.add(shelf)
+        for (const end of [-1, 1]) {
+          const lip = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, 0.06), material)
+          lip.position.set(0, shelfY + 0.1, end * (depth / 2 - 0.03))
+          hub.add(lip)
+        }
+      }
+      for (const side of [-1, 1]) for (const end of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.45, 0.14), material)
+        post.position.set(side * (width / 2 - 0.1), 1.58, end * (depth / 2 - 0.1))
+        hub.add(post)
+        const caster = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.1, 12), casterMaterial)
+        caster.rotation.x = Math.PI / 2
+        caster.position.set(side * (width / 2 - 0.1), 0.17, end * (depth / 2 - 0.1))
+        hub.add(caster)
+      }
+      hub.traverse((part) => {
+        if (part instanceof THREE.Mesh) {
+          part.castShadow = true
+          part.receiveShadow = true
+        }
+      })
+      stage.add(hub)
+    }
+    venue.musicianDesks.forEach(({ section, players, x, z, yaw }) =>
+      addArcedStringDesk(section, orchestraColors[section], x, z, players === 1, false, yaw, 0, height),
+    )
+    const trumpetRiserHeight = 5.4 / 12
+    const trumpetRiserDepth = 1 / 0.3048
+    const trumpetRiserSetback = 0.7
+    // Floor stands sit just clear of the riser's front edge, raised to keep the players' reading height.
+    const trumpetStandDistance = trumpetRiserSetback + trumpetRiserDepth / 2 + 0.55
+    const trumpetRow = venue.musicianRows.find(({ section }) => section === 'Trumpets')
+    if (trumpetRow) {
+      const trumpetSeats = musicianRowSeats(trumpetRow)
+      const firstTrumpet = trumpetSeats[0]
+      if (!firstTrumpet) throw new Error('Missing trumpet seats for their shared riser.')
+      const center = trumpetSeats.reduce(
+        (sum, seat) => sum.add(new THREE.Vector3(seat.x, 0, seat.z)),
+        new THREE.Vector3(),
+      ).multiplyScalar(1 / trumpetSeats.length)
+      const forward = new THREE.Vector3(-Math.sin(firstTrumpet.yaw), 0, -Math.cos(firstTrumpet.yaw))
+      center.addScaledVector(forward, trumpetRiserSetback)
+      const riser = new THREE.Group()
+      riser.name = 'Trumpets riser'
+      riser.userData.planInfrastructure = true
+      riser.userData.planFootprint = { width: 2 / 0.3048, depth: trumpetRiserDepth }
+      riser.position.set(center.x, height, center.z)
+      riser.rotation.y = firstTrumpet.yaw
+      const riserDeck = new THREE.Mesh(
+        new THREE.BoxGeometry(2 / 0.3048, trumpetRiserHeight, trumpetRiserDepth),
+        new THREE.MeshStandardMaterial({ color: 0x202220, roughness: 0.88 }),
+      )
+      riserDeck.position.y = trumpetRiserHeight / 2
+      riserDeck.receiveShadow = true
+      riserDeck.castShadow = true
+      riser.add(riserDeck)
+      stage.add(riser)
+    }
+    const addMusicianSeat = (section: string, x: number, z: number, yaw: number, stageHeight = height) => {
+      if (section === 'Basses') {
+        addStool(x, stageHeight, z, yaw)
+        const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw))
+        const right = new THREE.Vector3(-forward.z, 0, forward.x)
+        const bassAt = (ahead: number, side: number) =>
+          new THREE.Vector3(x, 0, z).addScaledVector(forward, ahead).addScaledVector(right, side)
+        // The stand sits ahead and to the player's right so the bass body and scroll stay clear.
+        const standOrigin = bassAt(0, 1.5)
+        const stand = addMusicStand(section, standOrigin.x, stageHeight, standOrigin.z, yaw, 2.6, 3.1)
+        stand.name = `${section} individual music stand`
+        return
+      }
+      addChair(section, orchestraColors[section], x, stageHeight, z, false, yaw)
+      const stand = section === 'Trumpets'
+        ? addMusicStand(section, x, height, z, yaw, trumpetStandDistance, 2.55 + trumpetRiserHeight)
+        : addMusicStand(section, x, stageHeight, z, yaw)
+      stand.name = `${section} individual music stand`
+    }
+    venue.musicianRows.forEach((row) => {
+      const { section, faceConductor = false } = row
+      musicianRowSeats(row).forEach(({ x, z, yaw: rowYaw }) => {
+        const yaw = faceConductor ? Math.atan2(x - conductorPosition.x, z - conductorPosition.z) : rowYaw
+        const seatHeight = section === 'Trumpets' ? height + trumpetRiserHeight : height
+        addMusicianSeat(section, x, z, yaw, seatHeight)
+      })
+    })
+    venue.musicianGroups.forEach((group) => musicianGroupSeats(group).forEach(({ section, x, z, yaw }) =>
+      addMusicianSeat(section, x, z, yaw),
+    ))
+    venue.harps.forEach(({ x, z }) => addHarp(x, z, height))
+    venue.grandPianos.forEach(({ x, z, yaw = Math.PI / 2 }) => {
+      const piano = new THREE.Group()
+      piano.name = 'Grand piano'
+      const black = new THREE.MeshStandardMaterial({ color: 0x181b1a, roughness: 0.3 })
+      const white = new THREE.MeshStandardMaterial({ color: 0xf1eee4, roughness: 0.7 })
+      const outline = new THREE.Shape()
+      outline.moveTo(2.5, -1.5)
+      outline.lineTo(-2.5, -1.5)
+      outline.lineTo(-2.5, 0.5)
+      outline.bezierCurveTo(-2.5, 2.5, -1, 5.5, 1, 5.5)
+      outline.bezierCurveTo(2.5, 5.5, 2.5, 2, 2.5, -1.5)
+      const body = new THREE.Mesh(new THREE.ExtrudeGeometry(outline, {
+        depth: 0.6, bevelEnabled: false, curveSegments: 16,
+      }), black)
+      body.rotation.x = Math.PI / 2
+      body.position.y = 2.8
+      piano.add(body)
+      const boardOutline = new THREE.Shape()
+      boardOutline.moveTo(2.12, -0.45)
+      boardOutline.lineTo(-2.12, -0.45)
+      boardOutline.lineTo(-2.12, 0.5)
+      boardOutline.bezierCurveTo(-2.12, 2.2, -0.8, 5.08, 0.8, 5.08)
+      boardOutline.bezierCurveTo(2.12, 5.08, 2.12, 1.9, 2.12, -0.45)
+      const soundboard = new THREE.Mesh(
+        new THREE.ShapeGeometry(boardOutline, 16),
+        new THREE.MeshStandardMaterial({ color: 0xd3b37c, roughness: 0.8, side: THREE.DoubleSide }),
+      )
+      soundboard.name = 'Piano soundboard'
+      soundboard.rotation.x = Math.PI / 2
+      soundboard.position.y = 2.81
+      piano.add(soundboard)
+      const stringPoints: THREE.Vector3[] = []
+      for (let index = 0; index < 15; index += 1) {
+        const stringX = -1.4 + index * 0.2
+        const endZ = 3.6 - Math.max(0, -stringX - 0.8) * 1.3
+        stringPoints.push(new THREE.Vector3(stringX, 2.82, -0.3), new THREE.Vector3(stringX, 2.82, endZ))
+      }
+      const strings = new THREE.LineSegments(
+        new THREE.BufferGeometry().setFromPoints(stringPoints),
+        new THREE.LineBasicMaterial({ color: 0x806d52 }),
+      )
+      strings.name = 'Piano strings'
+      piano.add(strings)
+      const lidOutline = new THREE.Shape()
+      lidOutline.moveTo(2.5, -0.5)
+      lidOutline.lineTo(-2.5, -0.5)
+      lidOutline.lineTo(-2.5, 0.5)
+      lidOutline.bezierCurveTo(-2.5, 2.5, -1, 5.5, 1, 5.5)
+      lidOutline.bezierCurveTo(2.5, 5.5, 2.5, 2, 2.5, -0.5)
+      const lidAngle = Math.PI / 6
+      const lid = new THREE.Group()
+      lid.name = 'Piano open lid'
+      lid.position.set(2.5, 2.84, 0)
+      lid.rotation.z = -lidAngle
+      const lidPanel = new THREE.Mesh(new THREE.ExtrudeGeometry(lidOutline, {
+        depth: 0.08, bevelEnabled: false, curveSegments: 16,
+      }), black)
+      lidPanel.rotation.x = Math.PI / 2
+      lidPanel.position.x = -2.5
+      lid.add(lidPanel)
+      piano.add(lid)
+      const propBottom = new THREE.Vector3(-1, 2.84, 2.5)
+      const propTop = new THREE.Vector3(2.5 - 3.5 * Math.cos(lidAngle), 2.84 + 3.5 * Math.sin(lidAngle), 2.5)
+      const lidProp = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, propBottom.distanceTo(propTop), 8), black)
+      lidProp.position.copy(propBottom).add(propTop).multiplyScalar(0.5)
+      lidProp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), propTop.clone().sub(propBottom).normalize())
+      piano.add(lidProp)
+      const keybed = new THREE.Mesh(new THREE.BoxGeometry(5, 0.12, 0.85), black)
+      keybed.position.set(0, 2.16, -1.8)
+      piano.add(keybed)
+      const keys = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.12, 0.8), white)
+      keys.position.set(0, 2.3, -1.8)
+      piano.add(keys)
+      for (let key = 0; key < 36; key++) {
+        const blackKey = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.08, 0.4), black)
+        blackKey.position.set(-2.2 + key * 4.4 / 35, 2.4, -1.6)
+        piano.add(blackKey)
+      }
+      ;[[-2, -0.8], [2, -0.8], [-0.5, 4.3]].forEach(([legX, legZ]) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.2, 0.2), black)
+        leg.position.set(legX, 1.1, legZ)
+        piano.add(leg)
+      })
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.5, 1), black)
+      bench.position.set(0, 0.75, -2.8)
+      piano.add(bench)
+      piano.position.set(x, height, z)
+      piano.rotation.y = yaw
+      // Body plus bench, from z -3.3 at the bench to 5.5 at the tail.
+      piano.userData.planFootprint = { width: 5, depth: 8.8, offsetZ: 1.1 }
+      piano.traverse((part) => {
+        if (part instanceof THREE.Mesh) part.castShadow = true
+      })
+      stage.add(piano)
+    })
+    venue.percussion.forEach(({ instrument, x, z, yaw = 0 }) => {
+      switch (instrument) {
+        case 'Triangle':
+        case 'Mark tree':
+          addSmallPercussion(instrument, x, z, height, yaw)
+          break
+        case 'Bass drum':
+          addConcertBassDrum(x, z, height, yaw)
+          break
+        case 'Crash cymbals':
+          addCrashCymbals(x, z, height, yaw)
+          break
+        case 'Suspended cymbal':
+          addCymbalStand(instrument, x, z, height, yaw)
+          break
+      }
+    })
+    const microphoneStandMaterial = new THREE.MeshStandardMaterial({
+      color: 0x181d1b, metalness: 0.55, roughness: 0.4,
+    })
+    const microphoneMaterial = new THREE.MeshStandardMaterial({
+      color: 0xb6bec1, metalness: 0.65, roughness: 0.3,
+    })
+    const addSchematicMicrophone = ({
+      name, label, x, z, poleHeight, targetX, targetZ, targetHeight,
+      boomX = 0, boomY = 0, boomZ = 0, stereoSpacing = 0, yaw = 0,
+      parallelCapsules = false, ortf = false,
+    }: {
+      name: string
+      label: string
+      x: number
+      z: number
+      poleHeight: number
+      targetX: number
+      targetZ: number
+      targetHeight: number
+      boomX?: number
+      boomY?: number
+      boomZ?: number
+      stereoSpacing?: number
+      yaw?: number
+      parallelCapsules?: boolean
+      ortf?: boolean
+    }) => {
+      const stand = new THREE.Group()
+      stand.name = name
+      stand.userData.orchestraSection = name
+      stand.userData.microphoneStand = true
+      stand.userData.planLabel = label
+      if (ortf) stand.userData.polarPattern = 'cardioid'
+      stand.position.set(x, height, z)
+      stand.rotation.y = yaw
+      const addTube = (start: THREE.Vector3, end: THREE.Vector3, radius: number) => {
+        const direction = end.clone().sub(start)
+        const tube = new THREE.Mesh(
+          new THREE.CylinderGeometry(radius, radius, direction.length(), 8),
+          microphoneStandMaterial,
+        )
+        tube.position.copy(start).add(end).multiplyScalar(0.5)
+        tube.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize())
+        tube.castShadow = true
+        stand.add(tube)
+        return tube
+      }
+      ;[0, 2 * Math.PI / 3, 4 * Math.PI / 3].forEach((angle) => {
+        addTube(
+          new THREE.Vector3(0, 0.22, 0),
+          new THREE.Vector3(Math.cos(angle) * 0.42, 0.04, Math.sin(angle) * 0.42),
+          0.035,
+        )
+      })
+      const poleTop = new THREE.Vector3(0, poleHeight, 0)
+      const boomEnd = poleTop.clone().add(new THREE.Vector3(boomX, boomY, boomZ))
+      addTube(new THREE.Vector3(0, 0.05, 0), poleTop, 0.03)
+      if (boomX !== 0 || boomY !== 0 || boomZ !== 0) {
+        addTube(poleTop, boomEnd, 0.022).name = 'Microphone boom'
+      }
+      const target = new THREE.Vector3(targetX - x, targetHeight - height, targetZ - z)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw)
+      const centerDirection = target.clone().sub(boomEnd).normalize()
+      const barAxis = ortf
+        ? new THREE.Vector3(-centerDirection.z, 0, centerDirection.x).normalize()
+        : new THREE.Vector3(1, 0, 0)
+      if (ortf && (stereoSpacing <= 0 || barAxis.lengthSq() === 0)) {
+        throw new Error(`Invalid ORTF placement for ${name}.`)
+      }
+      const capsuleCount = stereoSpacing > 0 ? 2 : 1
+      if (capsuleCount === 2) {
+        const barLength = ortf ? 20 / 30.48 : stereoSpacing
+        const barEnd = boomEnd.clone().addScaledVector(barAxis, barLength / 2)
+        const barStart = boomEnd.clone().addScaledVector(barAxis, -barLength / 2)
+        addTube(barStart, barEnd, 0.018).name = 'Stereo bar'
+      }
+      const halfOrtfAngle = THREE.MathUtils.degToRad(55)
+      // Compact bodies clear the ORTF mounts; spacing is measured at the capsule tips.
+      const microphoneLength = ortf ? 0.3 : 0.42
+      const mountOffset = ortf
+        ? stereoSpacing / 2 - microphoneLength * Math.sin(halfOrtfAngle)
+        : stereoSpacing / 2
+      for (let index = 0; index < capsuleCount; index += 1) {
+        const side = capsuleCount === 1 ? 0 : index === 0 ? -1 : 1
+        const position = boomEnd.clone().addScaledVector(barAxis, side * mountOffset)
+        const direction = ortf
+          ? centerDirection.clone().multiplyScalar(Math.cos(halfOrtfAngle))
+            .addScaledVector(barAxis, side * Math.sin(halfOrtfAngle))
+          : target.clone().sub(parallelCapsules ? boomEnd : position).normalize()
+        const radius = ortf ? 0.03 : 0.045
+        const microphoneGeometry = new THREE.CylinderGeometry(radius, radius, microphoneLength, 10)
+        if (ortf) microphoneGeometry.translate(0, -microphoneLength / 2, 0)
+        const microphone = new THREE.Mesh(
+          microphoneGeometry,
+          microphoneMaterial,
+        )
+        microphone.name = 'Condenser microphone'
+        microphone.position.copy(position).addScaledVector(direction, ortf ? microphoneLength : microphoneLength / 2)
+        microphone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction)
+        microphone.castShadow = true
+        stand.add(microphone)
+      }
+      stage.add(stand)
+    }
+
+    // Same AKG C414 inward-facing pair as the Meydenbauer overheads.
+    addMicrophone(
+      'Mic: Main stereo pair behind conductor',
+      new THREE.Vector3(0, height, -41.1), 8, new THREE.Vector3(),
+      new THREE.Vector3(0, height + 5 - 32 / 12, -54), false, true,
+    ).userData.planLabel = 'M'
+    const firstDeskFor = (section: string) => {
+      const musicStand = stage.children.filter((object) =>
+        object.userData.orchestraSection === section && object.name.endsWith('music stand'),
+      ).sort((a, b) =>
+        a.position.distanceToSquared(conductorPosition) - b.position.distanceToSquared(conductorPosition),
+      )[0]
+      if (!musicStand) throw new Error(`Missing first-desk music stand for ${section}.`)
+      const facingYaw: unknown = musicStand.userData.facingYaw
+      if (typeof facingYaw !== 'number' || !Number.isFinite(facingYaw)) {
+        throw new Error(`Missing music-stand facing direction for ${section}.`)
+      }
+      return { musicStand, forward: new THREE.Vector3(-Math.sin(facingYaw), 0, -Math.cos(facingYaw)) }
+    }
+    ;[
+      { section: 'First violins', label: 'V1', poleHeight: 3.6, targetHeight: height + 2.3 },
+      { section: 'Second violins', label: 'V2', poleHeight: 3.6, targetHeight: height + 2.3 },
+      { section: 'Violas', label: 'Va', poleHeight: 3.6, targetHeight: height + 2.3 },
+      { section: 'Cellos', label: 'Vc', poleHeight: 2.4, targetHeight: height + 1.7 },
+    ].forEach(({ section, label, poleHeight, targetHeight }) => {
+      const { musicStand, forward } = firstDeskFor(section)
+      const base = musicStand.position.clone().addScaledVector(forward, 0.7)
+      if (section === 'Second violins') {
+        // Keep the spot-mic base clear of the strings amp in the compact layout.
+        base.addScaledVector(new THREE.Vector3(-forward.z, 0, forward.x), 0.8)
+      }
+      const target = musicStand.position.clone().addScaledVector(forward, -0.65)
+      addSchematicMicrophone({
+        name: `Mic: ${section} first stand`, label,
+        x: base.x, z: base.z, poleHeight,
+        targetX: target.x, targetZ: target.z, targetHeight,
+      })
+    })
+    const bass = stage.children.find((object) => object.name === 'Basses')
+    if (!bass) throw new Error('Missing double bass player for its close microphone.')
+    const bassForward = new THREE.Vector3(-Math.sin(bass.rotation.y), 0, -Math.cos(bass.rotation.y))
+    const bassRight = new THREE.Vector3(-bassForward.z, 0, bassForward.x)
+    const bassPoint = (ahead: number) => bass.position.clone()
+      .addScaledVector(bassForward, ahead).addScaledVector(bassRight, doubleBassSpace.right)
+    // Stand ahead of the instrument space, with a short boom back toward the f-holes.
+    const bassMicBase = bassPoint(doubleBassSpace.forward + doubleBassSpace.depth / 2 + 1.15)
+    const bassFHoles = bassPoint(doubleBassSpace.forward + 0.23)
+    addSchematicMicrophone({
+      name: 'Mic: Double bass', label: 'Bs',
+      x: bassMicBase.x, z: bassMicBase.z, poleHeight: 2.4, boomZ: 0.6, yaw: bass.rotation.y,
+      targetX: bassFHoles.x, targetZ: bassFHoles.z, targetHeight: height + 2.2,
+    })
+    const windSeats = venue.musicianRows
+      .filter(({ section }) => ['Flutes', 'Oboes', 'Clarinets', 'Bassoons'].includes(section))
+      .flatMap(musicianRowSeats)
+    if (windSeats.length === 0) throw new Error('Missing wind section seats for the stereo microphone.')
+    const windCenter = windSeats.reduce(
+      (center, seat) => center.add(new THREE.Vector3(seat.x, 0, seat.z)),
+      new THREE.Vector3(),
+    ).multiplyScalar(1 / windSeats.length)
+    addSchematicMicrophone({
+      name: 'Mic: Wind stereo pair', label: 'W',
+      x: -1.5, z: -55.5, poleHeight: 5,
+      boomY: 1, boomZ: -1.5, targetX: windCenter.x, targetZ: windCenter.z, targetHeight: height + 2.5,
+      stereoSpacing: 17 / 30.48, ortf: true,
+    })
+    const secondHorn = stage.children.filter((object) => object.name === 'Horns')[1]
+    if (!secondHorn) throw new Error('Missing second horn player for the horn microphone.')
+    const hornForward = new THREE.Vector3(-Math.sin(secondHorn.rotation.y), 0, -Math.cos(secondHorn.rotation.y))
+    addSchematicMicrophone({
+      name: 'Mic: Horns', label: 'Hn',
+      x: secondHorn.position.x - hornForward.x * 3.3,
+      z: secondHorn.position.z - hornForward.z * 3.3,
+      poleHeight: 6.5, boomZ: -1.5, yaw: secondHorn.rotation.y,
+      targetX: secondHorn.position.x, targetZ: secondHorn.position.z, targetHeight: height + 2.5,
+    })
+    // Center the brass pair on trombone 2, on the same axis the trumpets and trombones face.
+    const trombones = venue.musicianGroups.flatMap(musicianGroupSeats)
+      .filter((seat) => seat.section === 'Trombones')
+    const brassYaw = trombones[0]?.yaw
+    const brassForward = brassYaw === undefined ? undefined : { x: -Math.sin(brassYaw), z: -Math.cos(brassYaw) }
+    const secondTrombone = brassForward && trombones
+      .toSorted((a, b) => (a.x * brassForward.z - a.z * brassForward.x) - (b.x * brassForward.z - b.z * brassForward.x))[1]
+    if (!secondTrombone || brassYaw === undefined || !brassForward) {
+      throw new Error('Missing second trombone for the brass stereo pair.')
+    }
+    const brassStandDistance = 6.3
+    const brassMicHeight = 6
+    addSchematicMicrophone({
+      name: 'Mic: Brass stereo pair', label: 'Br',
+      x: secondTrombone.x + brassForward.x * brassStandDistance,
+      z: secondTrombone.z + brassForward.z * brassStandDistance,
+      poleHeight: brassMicHeight, yaw: brassYaw,
+      targetX: secondTrombone.x, targetZ: secondTrombone.z, targetHeight: height + brassMicHeight,
+      stereoSpacing: 20 / 30.48, parallelCapsules: true,
+    })
+    venue.grandPianos.forEach(({ x, z, yaw = Math.PI / 2 }) => {
+      // Offsets are in the piano's own frame, so the stand stays beside the open lid as it turns.
+      const pianoPoint = (side: number, along: number) => ({
+        x: x + side * Math.cos(yaw) + along * Math.sin(yaw),
+        z: z - side * Math.sin(yaw) + along * Math.cos(yaw),
+      })
+      const base = pianoPoint(-3.2, 2)
+      const target = pianoPoint(-0.5, 2)
+      addSchematicMicrophone({
+        name: 'Mic: Piano (mono)', label: 'P',
+        x: base.x, z: base.z, poleHeight: 3.8, boomZ: -2.2, yaw: yaw - Math.PI / 2,
+        targetX: target.x, targetZ: target.z, targetHeight: height + 2.8,
+      })
+    })
+    venue.harps.forEach(({ x, z }) => addSchematicMicrophone({
+      name: 'Mic: Harp', label: 'Hp',
+      x: x + 1.5, z: z - 0.5, poleHeight: 4, boomX: -0.7,
+      targetX: x, targetZ: z, targetHeight: height + 3.5,
+    }))
+    // Aim the percussion pickup at the center of the conductor-facing percussion line.
+    const crashCymbals = venue.percussion.find(({ instrument }) => instrument === 'Crash cymbals')
+    if (crashCymbals) {
+      const percussionYaw = crashCymbals.yaw ?? 0
+      const micDistance = 3
+      addSchematicMicrophone({
+        name: 'Mic: Auxiliary percussion — stage right', label: 'Ap',
+        x: crashCymbals.x - Math.sin(percussionYaw) * micDistance,
+        z: crashCymbals.z - Math.cos(percussionYaw) * micDistance,
+        poleHeight: 5, boomZ: 0.8, yaw: percussionYaw,
+        targetX: crashCymbals.x, targetZ: crashCymbals.z, targetHeight: height + 2.5,
+      })
+    }
+    venue.directInputs?.forEach(({ name, label, x, z }) => {
+      const directInput = new THREE.Group()
+      directInput.name = `DI: ${name}`
+      directInput.userData.directInput = true
+      directInput.userData.planLabel = label
+      directInput.position.set(x, height, z)
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 0.2, 0.55),
+        new THREE.MeshStandardMaterial({ color: 0x2f3a45, metalness: 0.5, roughness: 0.45 }),
+      )
+      box.position.y = 0.1
+      box.castShadow = true
+      directInput.add(box)
+      stage.add(directInput)
+    })
+    // On a flat floor the winds sit below the 6 ft lens, so tilt down toward the seated players.
+    addStageCameraRig(height, -20)
+    return finalizeStage(stage, scene)
+  }
+
+  const firstViolinXs = [-20.5, -17.5, -14.5, -11.5, -8.5, -5.5, -2.5]
   const frontStringsSetback = 0.75
   const firstViolinDesks = firstViolinXs
     .filter((_, index) => scene !== 'barber' || index !== firstViolinXs.length - 1)
@@ -1534,114 +2229,6 @@ const createStage = (scene: StageScene = 'barber') => {
     }
   })
 
-  const micStandMaterial = new THREE.MeshStandardMaterial({
-    color: 0x181d1b, metalness: 0.55, roughness: 0.4,
-  })
-  const micMaterial = new THREE.MeshStandardMaterial({
-    color: 0xb6bec1, metalness: 0.65, roughness: 0.3,
-  })
-  const addMicrophone = (
-    name: string,
-    base: THREE.Vector3,
-    height: number,
-    boomOffset: THREE.Vector3,
-    target: THREE.Vector3,
-    pencil = false,
-    stereo = false,
-    handheld = false,
-  ) => {
-    const stand = new THREE.Group()
-    stand.name = name
-    stand.userData.orchestraSection = name
-    stand.userData.microphoneStand = true
-    stand.userData.polarPattern = 'cardioid'
-    stand.userData.aimTarget = target.clone()
-    stand.position.copy(base)
-    const addTube = (start: THREE.Vector3, end: THREE.Vector3, radius: number) => {
-      const direction = end.clone().sub(start)
-      const tube = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius, radius, direction.length(), 10),
-        micStandMaterial,
-      )
-      tube.position.copy(start).add(end).multiplyScalar(0.5)
-      tube.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize())
-      tube.castShadow = true
-      stand.add(tube)
-    }
-    ;[0, 2 * Math.PI / 3, 4 * Math.PI / 3].forEach((angle) => {
-      addTube(
-        new THREE.Vector3(0, 0.22, 0),
-        new THREE.Vector3(Math.cos(angle) * 0.55, 0.04, Math.sin(angle) * 0.55),
-        0.04,
-      )
-    })
-    const poleTop = new THREE.Vector3(0, height, 0)
-    const capsulePosition = poleTop.clone().add(boomOffset)
-    addTube(new THREE.Vector3(0, 0.05, 0), poleTop, 0.035)
-    if (boomOffset.lengthSq() > 0) addTube(poleTop, capsulePosition, 0.025)
-    if (stereo) {
-      stand.userData.stereoTechnique = 'Spaced inward-facing pair: 1 foot, 45 degrees inward each'
-      const centerDirection = target.clone().sub(base).sub(capsulePosition).setY(0).normalize()
-      const sideways = new THREE.Vector3().crossVectors(centerDirection, new THREE.Vector3(0, 1, 0)).normalize()
-      ;[-1, 1].forEach((side) => {
-        const direction = centerDirection.clone().applyAxisAngle(
-          new THREE.Vector3(0, 1, 0), side * Math.PI / 4,
-        )
-        const microphone = new THREE.Group()
-        microphone.name = 'AKG C414 inward-facing cardioid microphone'
-        microphone.position.copy(capsulePosition).addScaledVector(sideways, side * 0.5)
-        const bodyDirection = new THREE.Vector3(0, 1, 0)
-        const bodyRight = new THREE.Vector3().crossVectors(bodyDirection, direction).normalize()
-        microphone.quaternion.setFromRotationMatrix(
-          new THREE.Matrix4().makeBasis(bodyRight, bodyDirection, direction),
-        )
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.32, 0.12), micStandMaterial)
-        body.position.y = -0.28
-        const grille = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.24, 0.14), micMaterial)
-        grille.position.y = 0
-        body.castShadow = true
-        grille.castShadow = true
-        microphone.add(body, grille)
-        stand.add(microphone)
-        const mount = new THREE.Vector3(0, -0.44, 0)
-          .applyQuaternion(microphone.quaternion).add(microphone.position)
-        const barEnd = poleTop.clone().add(new THREE.Vector3(0, -0.65, 0))
-          .addScaledVector(sideways, side * 0.5)
-        addTube(barEnd, mount, 0.025)
-        addTube(poleTop.clone().add(new THREE.Vector3(0, -0.65, 0)), barEnd, 0.025)
-        addTube(poleTop, poleTop.clone().add(new THREE.Vector3(0, -0.65, 0)), 0.025)
-      })
-    } else if (handheld) {
-      const direction = target.clone().sub(base).sub(capsulePosition).normalize()
-      const microphone = new THREE.Group()
-      microphone.name = 'SM58-style handheld speaking microphone'
-      microphone.position.copy(capsulePosition)
-      microphone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction)
-      const body = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.055, 0.04, 0.4, 12), micStandMaterial,
-      )
-      body.position.y = 0.2
-      const grille = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12), micMaterial)
-      grille.position.y = 0.45
-      body.castShadow = true
-      grille.castShadow = true
-      microphone.add(body, grille)
-      stand.add(microphone)
-    } else {
-      const direction = target.clone().sub(base).sub(capsulePosition).normalize()
-      const microphone = new THREE.Mesh(
-        new THREE.CylinderGeometry(pencil ? 0.035 : 0.075, pencil ? 0.035 : 0.075, pencil ? 0.45 : 0.65, 12),
-        micMaterial,
-      )
-      microphone.name = pencil ? 'Pencil microphone' : 'Condenser microphone'
-      microphone.position.copy(capsulePosition).addScaledVector(direction, (pencil ? 0.45 : 0.65) / 2)
-      microphone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction)
-      microphone.castShadow = true
-      stand.add(microphone)
-    }
-    stage.add(stand)
-    return stand
-  }
   addMicrophone(
     'Inputs 1-2: Overheads L/R',
     new THREE.Vector3(0, 32 / 12, -41.1), 8, new THREE.Vector3(),
@@ -1816,50 +2403,12 @@ const createStage = (scene: StageScene = 'barber') => {
     )
   })
 
-  const windsCameraRig = new THREE.Group()
-  windsCameraRig.name = 'Stage camera facing center winds'
-  windsCameraRig.position.set(0, 4, -54)
-  const windsCamera = new THREE.Group()
-  windsCamera.name = 'Stage camera facing center winds'
-  windsCamera.userData.cameraView = true
-  windsCamera.userData.focalLength = 36 / (2 * Math.tan(THREE.MathUtils.degToRad(120 / 2)))
-  windsCamera.userData.horizontalFov = 120
-  windsCamera.position.set(0, 6, 0)
-  windsCamera.quaternion.setFromUnitVectors(
-    new THREE.Vector3(0, 0, -1),
-    new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(15)), -Math.cos(THREE.MathUtils.degToRad(15))),
-  )
-  const stageCameraBody = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.12), micStandMaterial)
-  const stageCameraLens = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 16), micMaterial)
-  stageCameraLens.rotation.x = Math.PI / 2
-  stageCameraLens.position.z = -0.08
-  windsCamera.add(stageCameraBody, stageCameraLens)
-  windsCameraRig.add(windsCamera)
-  const cameraPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 5.92, 10), micStandMaterial)
-  cameraPole.position.y = 2.96
-  cameraPole.castShadow = true
-  windsCameraRig.add(cameraPole)
-  const conductorCamera = new THREE.Group()
-  conductorCamera.name = 'Phone camera facing conductor'
-  conductorCamera.userData.cameraView = true
-  conductorCamera.userData.focalLength = 26
-  conductorCamera.userData.lensOffset = 0.06
-  conductorCamera.position.set(0, 5.75, 0.12)
-  conductorCamera.quaternion.setFromUnitVectors(
-    new THREE.Vector3(0, 0, -1),
-    mannequin.position.clone().add(new THREE.Vector3(0, torso.position.y, 0))
-      .sub(windsCameraRig.position).sub(conductorCamera.position).normalize(),
-  )
-  const phoneBody = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, 0.035), micStandMaterial)
-  const phoneLens = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.02, 16), micMaterial)
-  phoneLens.rotation.x = Math.PI / 2
-  phoneLens.position.z = -0.0275
-  conductorCamera.add(phoneBody, phoneLens)
-  const phoneMount = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.12), micStandMaterial)
-  phoneMount.position.set(0, conductorCamera.position.y, 0.06)
-  windsCameraRig.add(conductorCamera, phoneMount)
-  stage.add(windsCameraRig)
+  addStageCameraRig(4)
 
+  return finalizeStage(stage, scene)
+}
+
+const finalizeStage = (stage: THREE.Group, scene: StageScene) => {
   const sectionMaterialsForHover = new Map<string, THREE.MeshStandardMaterial>()
   const replacedMaterials = new Set<THREE.MeshStandardMaterial>()
   stage.children.forEach((object) => {
@@ -1903,18 +2452,20 @@ const createStage = (scene: StageScene = 'barber') => {
 
 // Share the procedural scene without maintaining a second stage layout.
 // oxlint-disable-next-line react/only-export-components
-export const createStagePlan = (scene: StageScene = 'barber') => {
-  const stage = createStage(scene)
+export const createStagePlan = (scene: StageScene = 'barber', venue: VenueDefinition = venues.meydenbauer) => {
+  const stage = createStage(scene, venue)
   try {
     stage.updateMatrixWorld(true)
     const items = stage.children.filter((object) =>
       object instanceof THREE.Group || object.name.startsWith('Conductor podium'),
     ).map((object) => {
       const microphone = object.userData.microphoneStand === true
+      const directInput = object.userData.directInput === true
       const chair = object.name in orchestraColors
       const musicStand = object.name.endsWith('music stand')
       const bounds = new THREE.Box3().setFromObject(object)
       const capsules: { x: number; z: number }[] = []
+      const footprint = object.userData.planFootprint as { width: number; depth: number; offsetZ?: number } | undefined
       if (microphone) {
         object.children.filter((child) =>
           child.name === 'Pencil microphone' || child.name === 'Condenser microphone'
@@ -1927,17 +2478,24 @@ export const createStagePlan = (scene: StageScene = 'barber') => {
       }
       return {
         name: object.name,
-        kind: microphone ? 'microphone' : chair ? 'chair' : musicStand ? 'musicStand' : 'fixture',
+        kind: microphone ? 'microphone' : directInput ? 'directInput' : chair ? 'chair' : musicStand ? 'musicStand' : 'fixture',
+        label: typeof object.userData.planLabel === 'string'
+          ? object.userData.planLabel : /^Inputs? ([\d-]+):/.exec(object.name)?.[1] ?? '',
         x: object.position.x,
         z: object.position.z,
-        yaw: object.rotation.y,
+        yaw: musicStand && typeof object.userData.facingYaw === 'number'
+          ? object.userData.facingYaw : object.rotation.y,
         color: `#${(orchestraColors[object.name] ?? 0x778779).toString(16).padStart(6, '0')}`,
         width: bounds.max.x - bounds.min.x,
         depth: bounds.max.z - bounds.min.z,
+        height: bounds.max.y - bounds.min.y,
+        elevation: object.position.y,
         centerX: (bounds.min.x + bounds.max.x) / 2,
         centerZ: (bounds.min.z + bounds.max.z) / 2 - stage.position.z,
         capsules,
         stairCount: typeof object.userData.stairCount === 'number' ? object.userData.stairCount : 0,
+        footprint: footprint ?? null,
+        isInfrastructure: object.userData.planInfrastructure === true,
         percussionActive: typeof object.userData.percussionActive === 'boolean'
           ? object.userData.percussionActive : null,
       }
@@ -1946,6 +2504,18 @@ export const createStagePlan = (scene: StageScene = 'barber') => {
   } finally {
     disposeObject(stage)
   }
+}
+
+// Reuse the complete orchestra, without the placeholder deck or auditorium offset.
+// oxlint-disable-next-line react/only-export-components
+export const createRoomOrchestra = (layout: 'current' | 'compact' = 'compact') => {
+  const stage = createStage('barber', layout === 'compact' ? crossroadsCompact : venues.crossroads)
+  stage.children.filter((child) => child.name === 'Stage deck').forEach((deck) => {
+    stage.remove(deck)
+    disposeObject(deck)
+  })
+  stage.position.set(0, -venues.crossroads.tiers[0].height, 0)
+  return stage
 }
 
 const createStageLighting = () => {
@@ -2430,7 +3000,7 @@ const cameraPresetNames = {
   conductor: 'Phone camera facing conductor',
 }
 
-export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScene, onSceneChange, controlsHost }: Venue3DProps) {
+export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, stageScene, onSceneChange, controlsHost }: Venue3DProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const controlsDockRef = useRef<HTMLDivElement>(null)
   const controlsToggleRef = useRef<HTMLButtonElement>(null)
@@ -2511,12 +3081,16 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
       sceneRef.current = scene
 
       const overviewFov = 65
-      const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 400)
-      const overviewPosition = new THREE.Vector3(45, 29, 75)
-      const overviewTarget = new THREE.Vector3(0, 5, -10)
+      const camera = new THREE.PerspectiveCamera(70, container.clientWidth / Math.max(1, container.clientHeight), 0.1, 400)
+      const overviewPosition = venue.schematic ? new THREE.Vector3(35, 28, -20) : new THREE.Vector3(45, 29, 75)
+      const overviewTarget = venue.schematic ? new THREE.Vector3(0, 2, -58) : new THREE.Vector3(0, 5, -10)
       const birdsEyePosition = new THREE.Vector3(0, 29, -24)
       const birdsEyeTarget = new THREE.Vector3(0, 4, -57.75)
-      camera.position.copy(birdsEyePosition)
+      const frameStagePosition = (position: THREE.Vector3, target: THREE.Vector3) =>
+        venue.schematic
+          ? position.clone().sub(target).multiplyScalar(Math.max(1, 1 / camera.aspect)).add(target)
+          : position.clone()
+      camera.position.copy(frameStagePosition(birdsEyePosition, birdsEyeTarget))
       camera.lookAt(birdsEyeTarget)
 
       const activeRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
@@ -2536,10 +3110,18 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
       controls.minDistance = 0.5
       controls.maxPolarAngle = Math.PI - 0.01
 
-      scene.add(createStageLighting(), createCeilingLighting())
-      let stage = createStage()
+      if (venue.schematic) {
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x7a8776, 2))
+        const light = new THREE.DirectionalLight(0xffefd7, 3)
+        light.position.set(-20, 28, -35)
+        light.target.position.set(0, 0, -60)
+        scene.add(light, light.target)
+      } else {
+        scene.add(createStageLighting(), createCeilingLighting(), createRoom())
+      }
+      let stage = createStage('barber', venue)
       let currentStageScene: StageScene = 'barber'
-      scene.add(createRoom(), stage)
+      scene.add(stage)
 
       type CameraTransition = {
         startedAt: number
@@ -2559,7 +3141,7 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
         toTarget: THREE.Vector3,
         toFov: number,
       ) => {
-        constrainCameraPosition(toPosition)
+        constrainCameraPosition(toPosition, venue)
         cameraTransition = {
           startedAt: performance.now(),
           fromPosition: camera.position.clone(),
@@ -2612,7 +3194,7 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
       stageSceneRef.current = (nextScene) => {
         if (nextScene === currentStageScene) return
         try {
-          const nextStage = createStage(nextScene)
+          const nextStage = createStage(nextScene, venue)
           selectSection(null)
           scene.remove(stage)
           disposeObject(stage)
@@ -2684,7 +3266,9 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
         selectedFocalLength = null
         controls.maxPolarAngle = Math.PI - 0.01
         startCameraTransition(
-          preset === 'birds-eye' ? birdsEyePosition.clone() : overviewPosition.clone(),
+          preset === 'birds-eye'
+            ? frameStagePosition(birdsEyePosition, birdsEyeTarget)
+            : frameStagePosition(overviewPosition, overviewTarget),
           preset === 'birds-eye' ? birdsEyeTarget.clone() : overviewTarget.clone(),
           preset === 'birds-eye' ? 70 : overviewFov,
         )
@@ -2692,7 +3276,7 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
       const onPointerMove = (event: PointerEvent) => {
         if (pointerStart?.id === event.pointerId && !cameraTransition) {
           if (!pointerStart.dragged
-            && Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) <= 6) return
+            && Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) <= lookDragThreshold) return
           pointerStart.dragged = true
           if (pointerStart.pan) {
             selectSection(null)
@@ -2829,10 +3413,9 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
       activeRenderer.domElement.tabIndex = 0
       activeRenderer.domElement.setAttribute('aria-label', '3D venue navigation. Drag to look around, Shift-drag to pan. WASD to fly, Q down, E up, Shift to move faster.')
       const flightKeys = new Set<string>()
-      const navigationKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'])
       const clearFlightKeys = () => flightKeys.clear()
       const onFlightKeyDown = (event: KeyboardEvent) => {
-        if (!navigationKeys.has(event.code) || event.ctrlKey || event.altKey || event.metaKey) return
+        if (!flightNavigationKeys.has(event.code) || event.ctrlKey || event.altKey || event.metaKey) return
         event.preventDefault()
         flightKeys.add(event.code)
       }
@@ -2843,8 +3426,6 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
       window.addEventListener('keyup', onFlightKeyUp)
       activeRenderer.domElement.addEventListener('blur', clearFlightKeys)
       window.addEventListener('blur', clearFlightKeys)
-      const flightForward = new THREE.Vector3()
-      const flightRight = new THREE.Vector3()
       const flightMovement = new THREE.Vector3()
       let previousFrameTime = performance.now()
 
@@ -2930,17 +3511,7 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
           }
         } else {
           controls.update()
-          const forward = Number(flightKeys.has('KeyW')) - Number(flightKeys.has('KeyS'))
-          const right = Number(flightKeys.has('KeyD')) - Number(flightKeys.has('KeyA'))
-          const up = Number(flightKeys.has('KeyE')) - Number(flightKeys.has('KeyQ'))
-          if (forward || right || up) {
-            camera.getWorldDirection(flightForward)
-            flightRight.set(1, 0, 0).applyQuaternion(camera.quaternion)
-            flightMovement.copy(flightForward).multiplyScalar(forward)
-              .addScaledVector(flightRight, right)
-            flightMovement.y += up
-            const speed = flightKeys.has('ShiftLeft') || flightKeys.has('ShiftRight') ? 80 : 30
-            flightMovement.normalize().multiplyScalar(speed * deltaSeconds)
+          if (computeFlightMovement(camera, flightKeys, deltaSeconds, flightMovement)) {
             camera.position.add(flightMovement)
             controls.target.add(flightMovement)
             selectSection(null)
@@ -2953,7 +3524,7 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
           }
         }
         unconstrainedPosition.copy(camera.position)
-        constrainCameraPosition(camera.position)
+        constrainCameraPosition(camera.position, venue)
         unconstrainedPosition.sub(camera.position)
         controls.target.sub(unconstrainedPosition)
         updateAxisGuide()
@@ -2995,7 +3566,7 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
         renderer?.dispose()
       }
     }
-  }, [])
+  }, [venue])
 
   useEffect(() => {
     stageSceneRef.current?.(stageScene)
@@ -3003,7 +3574,7 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
 
   useEffect(() => {
     const scene = sceneRef.current
-    if (!scene) return
+    if (!scene || !venue.audience) return
 
     const audience = createAudience(seats)
     scene.add(audience)
@@ -3011,7 +3582,7 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
       scene.remove(audience)
       disposeObject(audience)
     }
-  }, [seats])
+  }, [seats, venue])
 
   useEffect(() => {
     if (sceneRef.current) applyHouseLightLevel(sceneRef.current, houseLightLevel)
@@ -3061,13 +3632,15 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
             <option value="custom" disabled>Custom / seat view</option>
             <option value="overview">Overview</option>
             <option value="birds-eye">Bird's eye view</option>
-            <option value="rear">Rear camera</option>
-            <option value="stage">Stage DJI</option>
-            <option value="conductor">Conductor phone</option>
+            {venue.pieceScenes && <>
+              <option value="rear">Rear camera</option>
+              <option value="stage">Stage DJI</option>
+              <option value="conductor">Conductor phone</option>
+            </>}
           </select>
         </label>
-        {isFullscreen && <SceneSelector scene={stageScene} onChange={onSceneChange} />}
-        <label className="house-light-control">
+        {isFullscreen && venue.pieceScenes && <SceneSelector scene={stageScene} onChange={onSceneChange} />}
+        {!venue.schematic && <label className="house-light-control">
           House lights
           <input
             type="range"
@@ -3079,7 +3652,7 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
             onChange={(event) => setHouseLightLevel(event.target.valueAsNumber)}
           />
           <output>{houseLightLevel}%</output>
-        </label>
+        </label>}
         <button type="button" onClick={toggleFullscreen} ref={fullscreenButtonRef}>
           {isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
         </button>
@@ -3093,12 +3666,15 @@ export default function Venue3D({ seats, audienceTotal, totalCapacity, stageScen
       className="venue-3d"
       ref={containerRef}
       role="region"
-      aria-label={`Interactive 3D venue with ${audienceTotal.toLocaleString()} of ${totalCapacity.toLocaleString()} seats filled`}
+      aria-label={venue.schematic ? `${venue.name} interactive 3D schematic stage` : `Interactive 3D venue with ${audienceTotal.toLocaleString()} of ${totalCapacity.toLocaleString()} seats filled`}
     >
       {error ? (
         <div className="venue-3d-error" role="alert">{error}</div>
       ) : (
         <>
+          {venue.schematic && <p className="venue-schematic-note">
+            Schematic stage only; microphone positions and heights are proposed, and venue dimensions and seating are not confirmed.
+          </p>}
           {hoveredSection && (
             <div className="venue-section-label" role="status">{hoveredSection}</div>
           )}

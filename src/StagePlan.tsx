@@ -1,7 +1,14 @@
 import { useMemo } from 'react'
 import { createStagePlan } from './Venue3D'
 import type { StageScene } from './StageScenes'
+import type { VenueDefinition } from './Venues'
+import { createClickTrackPlan, extensionCableLabel, feedCordFeet, listenerCableLabel } from './ClickTrackPlan'
+import { createAmpPowerLayout, planToRoom, roomToPlan } from './AmpPowerLayout'
+import {
+  communityRoom, defaultComparison, kitchenSillCamera, pointBounds, rearCamera, rearWallTableCamera, roomOutlets, roomOutline,
+} from './CrossroadsRoom'
 
+const stageCameraName = 'Stage camera facing center winds'
 const channelLabel = (name: string) => /^Inputs? ([\d-]+):/.exec(name)?.[1] ?? ''
 const shortLabel = (name: string) => name.replace(/^Inputs? [\d-]+: /, '')
 
@@ -9,7 +16,7 @@ const fixtureLabel = (name: string) => {
   if (channelLabel(name)) return channelLabel(name)
   if (/^Stage-(left|right) stairs/.test(name)) return ''
   if (name.startsWith('Conductor')) return ''
-  if (name === 'Stage camera facing center winds') return 'DJI / phone'
+  if (name.startsWith('Audio hub:')) return 'Audio hub'
   return name.replace('Yamaha 7000 concert bass drum', 'Bass drum')
     .replace('Concert harp', 'Harp')
     .replace('Banchan bowl percussion table', 'Bowls')
@@ -19,39 +26,163 @@ const fixtureLabel = (name: string) => {
     .replace('-inch timpano', '" timp.')
 }
 
-export default function StagePlan({ scene }: {
+export type StagePlanLayers = {
+  musicians: boolean
+  microphones: boolean
+  clickWiring: boolean
+  power: boolean
+  cameras: boolean
+}
+
+export default function StagePlan({ scene, venue, layers, onLayerChange }: {
   scene: StageScene
+  venue: VenueDefinition
+  layers: StagePlanLayers
+  onLayerChange: (layer: keyof StagePlanLayers, visible: boolean) => void
 }) {
   const plan = useMemo(() => {
     try {
-      return { items: createStagePlan(scene), error: null }
+      return { items: createStagePlan(scene, venue), error: null }
     } catch (error) {
       console.error('Could not build the production stage plan.', error)
       return { items: [], error: 'Could not build the production stage plan. Please reload to try again.' }
     }
-  }, [scene])
+  }, [scene, venue])
+  const { clickTrackSections, clickTrackWireless, clickTrackTransmitterFeed } = useMemo(
+    () => createClickTrackPlan(venue.id === 'crossroads' ? venue : undefined), [venue],
+  )
+  const power = useMemo(() => {
+    if (venue.id !== 'crossroads') return null
+    const { strips } = createAmpPowerLayout(clickTrackSections)
+    return {
+      outlets: roomOutlets.map((outlet) => ({ ...outlet, ...roomToPlan(outlet) })),
+      strips: strips.map((strip) => ({
+        ...strip, at: roomToPlan(strip), from: roomToPlan(strip.outlet),
+        runs: strip.runs.map((run) => ({ ...run, to: roomToPlan(run) })),
+      })),
+    }
+  }, [venue, clickTrackSections])
   if (plan.error) return <div role="alert">{plan.error}</div>
   const { items } = plan
   const inputs = items.filter((item) => channelLabel(item.name))
     .sort((a, b) => Number(channelLabel(a.name).split('-')[0]) - Number(channelLabel(b.name).split('-')[0]))
+  const microphones = items.filter((item) => item.kind === 'microphone')
+  const micInputs = microphones.reduce<{ item: typeof microphones[number], channels: string, last: number }[]>((list, item) => {
+    const first = (list.at(-1)?.last ?? 0) + 1
+    const last = first + (/stereo pair/i.test(item.name) ? 1 : 0)
+    return [...list, { item, channels: last > first ? `${first}-${last}` : `${first}`, last }]
+  }, [])
+  const micInputCount = micInputs.at(-1)?.last ?? 0
+  const directInputs = items.filter((item) => item.kind === 'directInput')
+    .map((item, index) => ({ item, channel: micInputCount + index + 1 }))
+  const totalInputCount = micInputCount + directInputs.length
+  const clickTrack = venue.id === 'crossroads'
+  const outline = clickTrack ? roomOutline.map(roomToPlan) : null
+  const bounds = outline ? pointBounds(outline) : null
+  const viewBox = bounds
+    ? `${bounds.minX - 5} ${bounds.minZ - 3} ${bounds.maxX - bounds.minX + 10} ${bounds.maxZ - bounds.minZ + 6}`
+    : '-35 -83 73 48'
+  const tableCamera = clickTrack ? roomToPlan(rearWallTableCamera) : null
+  const kitchenCamera = clickTrack ? roomToPlan(kitchenSillCamera) : null
+  const stageCamera = items.find((item) => item.name === stageCameraName)
+  const conductor = items.find((item) => item.name.startsWith('Conductor mannequin'))
+  const glassCamera = clickTrack && conductor ? roomToPlan({
+    x: planToRoom(conductor).x, z: -communityRoom.length + rearCamera.glassSetback,
+  }) : null
+  const cameras = [
+    ...(stageCamera ? [{ id: 'stage', label: 'Stage DJI', at: stageCamera }] : []),
+    ...(glassCamera ? [{ id: 'rear', label: 'Rear camera (by glass)', at: glassCamera }] : []),
+    ...(tableCamera ? [{ id: 'table', label: 'Rear-wall table phone', at: tableCamera }] : []),
+    ...(kitchenCamera ? [{ id: 'kitchen', label: 'Kitchen sill phone (brass)', at: kitchenCamera }] : []),
+  ]
+  const source = venue.audioHub ?? { x: 0, z: -44 }
   const channelCount = inputs.reduce((total, item) => {
     const channels = channelLabel(item.name).split('-').map(Number)
     return total + (channels.length === 2 ? channels[1] - channels[0] + 1 : 1)
   }, 0)
   return (
     <div className="stage-production-page">
+      <div className="stage-layer-controls" role="group" aria-label="Stage plan layers">
+        <span>Show on map</span>
+        <label>
+          <input type="checkbox" checked={layers.musicians} aria-controls="stage-plan-drawing"
+            onChange={(event) => onLayerChange('musicians', event.currentTarget.checked)} />
+          Musicians
+        </label>
+        <label>
+          <input type="checkbox" checked={layers.microphones} aria-controls="stage-plan-drawing"
+            onChange={(event) => onLayerChange('microphones', event.currentTarget.checked)} />
+          Mics &amp; DI
+        </label>
+        {clickTrack && <label>
+          <input type="checkbox" checked={layers.clickWiring} aria-controls="stage-plan-drawing"
+            onChange={(event) => onLayerChange('clickWiring', event.currentTarget.checked)} />
+          Click wiring
+        </label>}
+        {power && <label>
+          <input type="checkbox" checked={layers.power} aria-controls="stage-plan-drawing"
+            onChange={(event) => onLayerChange('power', event.currentTarget.checked)} />
+          Amp power
+        </label>}
+        <label>
+          <input type="checkbox" checked={layers.cameras} aria-controls="stage-plan-drawing"
+            onChange={(event) => onLayerChange('cameras', event.currentTarget.checked)} />
+          Cameras
+        </label>
+      </div>
       <div className="stage-production">
       <div className="stage-production-map">
-        <svg viewBox="-35 -83 73 48" role="img" aria-label="Production stage plan with musician chairs, instruments, stage stairs and numbered microphone inputs">
-          <path d="M-24 -80H24V-48H27V-40H-27V-48H-24Z" fill="#eef1eb" stroke="#526559" strokeWidth=".15" />
-          {[-80, -64, -56, -48].map((z) => (
+        <svg id="stage-plan-drawing" viewBox={viewBox} role="img" aria-label={`${venue.name} stage plan`}>
+          {outline ? (
+            <polygon data-room-outline="crossroads" points={outline.map(({ x, z }) => `${x},${z}`).join(' ')}
+              fill="#eef1eb" stroke="#526559" strokeWidth=".15">
+              <title>Community room walls</title>
+            </polygon>
+          ) : <path d={venue.planOutline} fill="#eef1eb" stroke="#526559" strokeWidth=".15" />}
+          {clickTrack && layers.clickWiring && (
+            <g className="click-track-routes" data-stage-layer="click-wiring" aria-label="Proposed click-track cable runs">
+              {clickTrackSections.map((section) => (
+                <g key={section.id}>
+                  <path d={`M${source.x} ${source.z}L${section.x} ${section.z}`} stroke={`var(--click-${section.id})`}
+                    strokeWidth=".18" strokeDasharray=".6 .3">
+                    <title>{`${section.label} amplifier feed, about ${section.cableEstimateFeet} ft including slack`}</title>
+                  </path>
+                  {section.splitters.map((splitter) => (
+                    <path key={splitter.label} d={`M${section.x} ${section.z}L${splitter.x} ${splitter.z}`}
+                      stroke={`var(--click-${section.id})`} strokeWidth=".16">
+                      <title>{`${splitter.label} feed: channel ${splitter.channel}, about ${splitter.feedFeet} ft, ${extensionCableLabel(splitter.extensionCables)} extension${splitter.missingFeedFeet ? `; missing ${splitter.missingFeedFeet} ft` : ''}`}</title>
+                    </path>
+                  ))}
+                  {section.players.map((player) => {
+                    const origin = section.splitters.find(({ label }) => label === player.splitter) ?? section
+                    return (
+                      <path key={player.label} d={`M${origin.x} ${origin.z}L${player.x} ${player.z}`}
+                        stroke={`var(--click-${section.id})`} strokeWidth=".08" opacity=".7">
+                        <title>{`${player.label}: channel ${player.channel}${player.splitter ? ` via ${player.splitter.toLowerCase()}` : ''}, about ${player.routeFeet} ft; ${listenerCableLabel(player)}`}</title>
+                      </path>
+                    )
+                  })}
+                </g>
+              ))}
+            </g>
+          )}
+          {(venue.schematic ? [] : [-80, -64, -56, -48]).map((z) => (
             <path key={z} d={`M-24 ${z}H24`} stroke="#a6b4a9" strokeWidth=".1" />
           ))}
-          {items.filter((item) => item.kind === 'fixture').map((item, index) => (
-            <g key={index}>
-              <title>{item.name}{item.percussionActive === null ? '' : ` — ${item.percussionActive ? 'active' : 'parked / inactive'} in ${scene}`}</title>
-              <rect x={item.centerX - item.width / 2} y={item.centerZ - item.depth / 2}
-                width={item.width} height={item.depth} rx=".12"
+          {items.filter((item) => item.kind === 'fixture' && item.name !== stageCameraName
+            && (item.isInfrastructure || layers.musicians)).map((item, index) => (
+            <g key={index} data-stage-layer={item.isInfrastructure ? undefined : 'musicians'}>
+              <title>{`${item.name}${item.percussionActive === null ? '' : ` — ${item.percussionActive ? 'active' : 'parked / inactive'} in ${scene}`}`}</title>
+              <rect {...(item.footprint
+                ? {
+                  x: -item.footprint.width / 2, y: (item.footprint.offsetZ ?? 0) - item.footprint.depth / 2,
+                  width: item.footprint.width, height: item.footprint.depth,
+                  transform: `translate(${item.x} ${item.z}) rotate(${-item.yaw * 180 / Math.PI})`,
+                }
+                : {
+                  x: item.centerX - item.width / 2, y: item.centerZ - item.depth / 2,
+                  width: item.width, height: item.depth,
+                })} rx=".12"
                 fill={item.percussionActive === false ? '#edf0ed' : '#d4ddd5'}
                 stroke={item.percussionActive === false ? '#a2aaa4' : '#607365'}
                 strokeDasharray={item.percussionActive === false ? '.3 .2' : undefined}
@@ -68,22 +199,44 @@ export default function StagePlan({ scene }: {
                   transform={`translate(${item.centerX} ${item.centerZ}) scale(${item.centerX > 0 ? 1 : -1} 1)`}
                   fill="none" stroke="#233b2b" strokeWidth=".15" />
               )}
-              <text x={item.centerX} y={item.centerZ} textAnchor="middle" fontSize=".48"
+              <text x={item.centerX}
+                y={item.name.startsWith('Audio hub:') ? item.centerZ - item.depth / 2 - 0.25 : item.centerZ}
+                textAnchor="middle" fontSize=".48"
                 fill={item.percussionActive === false ? '#818b84' : '#233b2b'}>
                 {fixtureLabel(item.name)}
               </text>
             </g>
           ))}
-          {items.filter((item) => item.kind === 'chair').map((item, index) => (
-            <g key={index} transform={`translate(${item.x} ${item.z}) rotate(${-item.yaw * 180 / Math.PI})`}>
+          {layers.cameras && cameras.map(({ id, label, at }) => (
+            <g key={id} data-stage-layer="cameras" data-camera={id}>
+              <title>{label}</title>
+              <g transform={`translate(${at.x} ${at.z})`}>
+                {id === 'table' && <rect x={-rearWallTableCamera.width / 2} y={-rearWallTableCamera.depth / 2}
+                  width={rearWallTableCamera.width} height={rearWallTableCamera.depth} rx=".12"
+                  transform={`rotate(${defaultComparison.placement.yaw})`}
+                  fill="#d4ddd5" stroke="#607365" strokeWidth=".1" />}
+                <path d="M-.62 .38L0 -.6L.62 .38Z" fill="#eaf4f8" stroke="#286c8d" strokeWidth=".12" />
+                <circle cy=".08" r=".2" fill="#286c8d" />
+                <text x="0" y="1.55" textAnchor="middle" fontSize=".48" fill="#174e68">{label}</text>
+              </g>
+            </g>
+          ))}
+          {layers.musicians && items.filter((item) => item.kind === 'chair').map((item, index) => (
+            <g key={index} data-stage-layer="musicians" transform={`translate(${item.x} ${item.z}) rotate(${-item.yaw * 180 / Math.PI})`}>
               <title>{item.name}</title>
               <rect x="-.725" y="-.7" width="1.45" height="1.4" rx=".15" fill={item.color} stroke="#35463b" strokeWidth=".07" />
               <path d="M-.72 .62H.72" stroke="#233b2b" strokeWidth=".2" />
               <path d="M0 -.3V-.95M-.2 -.75L0 -.95L.2 -.75" fill="none" stroke="#fff" strokeWidth=".09" />
             </g>
           ))}
-          {items.filter((item) => item.kind === 'microphone').map((item, index) => (
-            <g key={index} className="stage-plan-mic">
+          {venue.schematic && layers.musicians && items.filter((item) => item.kind === 'musicStand').map((item, index) => (
+            <g key={index} data-stage-layer="musicians" transform={`translate(${item.x} ${item.z}) rotate(${-item.yaw * 180 / Math.PI})`}>
+              <title>{item.name}</title>
+              <path d="M-.7 0H.7" stroke="#233b2b" strokeWidth=".15" />
+            </g>
+          ))}
+          {layers.microphones && items.filter((item) => item.kind === 'microphone').map((item, index) => (
+            <g key={index} className="stage-plan-mic" data-stage-layer="microphones">
               <title>{item.name}</title>
               {item.capsules.map((capsule, capsuleIndex) => (
                 <g key={capsuleIndex}>
@@ -94,13 +247,120 @@ export default function StagePlan({ scene }: {
               <path d={`M${item.x - .4} ${item.z + .3}L${item.x} ${item.z - .4}L${item.x + .4} ${item.z + .3}Z`}
                 fill="none" stroke="#bf442c" strokeWidth=".1" />
               <circle cx={item.x} cy={item.z} r=".68" fill="#fff6eb" stroke="#bf442c" strokeWidth=".1" />
-              <text x={item.x} y={item.z + .23} textAnchor="middle" fontSize=".68" fontWeight="800" fill="#842d1d">{channelLabel(item.name)}</text>
+              <text x={item.x} y={item.z + .23} textAnchor="middle" fontSize=".68" fontWeight="800" fill="#842d1d">{item.label}</text>
             </g>
           ))}
-          <text x="0" y="-37" textAnchor="middle" fontSize="1" fill="#526559">DOWNSTAGE / AUDIENCE</text>
+          {layers.microphones && directInputs.map(({ item }) => (
+            <g key={item.name} className="stage-plan-di" data-stage-layer="microphones"
+              transform={`translate(${item.x} ${item.z})`}>
+              <title>{`${item.name.replace(/^DI: /, '')} direct input box`}</title>
+              <rect x="-.55" y="-.4" width="1.1" height=".8" rx=".1" fill="#fff6eb" stroke="#bf442c" strokeWidth=".1" />
+              <text y=".17" textAnchor="middle" fontSize=".45" fontWeight="800" fill="#842d1d">{item.label}</text>
+            </g>
+          ))}
+          {clickTrack && layers.clickWiring && (
+            <g className="click-track-equipment" data-stage-layer="click-wiring">
+              <circle cx="0" cy="-44" r=".42" fill="#263c33" />
+              <text x=".65" y="-43.7" fontSize=".48" fontWeight="700" fill="#263c33">{venue.audioHub ? 'Podium' : 'Podium / source'}</text>
+              {clickTrackSections.map((section) => {
+                const atHub = section.x === venue.audioHub?.x && section.z === venue.audioHub.z
+                const width = atHub ? 1.3 : 2.1
+                return (
+                  <g key={section.id} transform={`translate(${section.x} ${section.z})`}>
+                    <rect x={-width / 2} y={atHub ? '-.48' : '-.55'} width={width} height={atHub ? '.96' : '1.1'} rx=".15" fill={`var(--click-${section.id})`} stroke="#263c33" strokeWidth=".08" />
+                    <text y=".16" textAnchor="middle" fontSize={atHub ? '.23' : '.42'} fontWeight="800" fill="#fff">{atHub ? section.label : `${section.label} amp`}</text>
+                    <title>{`${section.label} amp: 8 independent headphone channels`}</title>
+                    {section.id === clickTrackTransmitterFeed.amp && (
+                      <text y=".95" textAnchor="middle" fontSize=".38" fill="#263c33">
+                        Wireless TX ({clickTrackTransmitterFeed.channel})
+                      </text>
+                    )}
+                  </g>
+                )
+              })}
+              {clickTrackSections.flatMap((section) => section.splitters.map((splitter) => (
+                <g key={splitter.label} transform={`translate(${splitter.x} ${splitter.z})`}>
+                  <rect x="-.32" y="-.32" width=".64" height=".64" transform="rotate(45)" fill="#fff"
+                    stroke={`var(--click-${section.id})`} strokeWidth=".12" />
+                  <text y=".15" textAnchor="middle" fontSize=".4" fontWeight="800" fill="#263c33">S</text>
+                  <title>{`${splitter.label}: passive 1-to-${splitter.outputs} headphone splitter on channel ${splitter.channel}`}</title>
+                </g>
+              )))}
+              {clickTrackWireless.map((recipient) => (
+                <g key={recipient.label} transform={`translate(${recipient.x} ${recipient.z})`}>
+                  <circle r=".55" fill="#fff" stroke="#286c8d" strokeWidth=".16" />
+                  <text y=".18" textAnchor="middle" fontSize=".48" fontWeight="800" fill="#286c8d">W</text>
+                  <title>{`${recipient.label}: LEKATO wireless receiver`}</title>
+                </g>
+              ))}
+            </g>
+          )}
+          {power && layers.power && (
+            <g className="stage-plan-power" data-stage-layer="power" aria-label="Proposed amp power cords">
+              {power.strips.map((strip) => (
+                <g key={strip.id} data-power-strip={strip.id}>
+                  <path d={`M${strip.from.x} ${strip.from.z}L${strip.at.x} ${strip.at.z}`}
+                    stroke="#c25a17" strokeWidth=".22" strokeLinecap="round">
+                    <title>{`${strip.outlet.label} to the ${strip.label.toLowerCase()}: ${feedCordFeet} ft heavy-duty extension cord, about ${strip.feed.reachFeet} ft run`}</title>
+                  </path>
+                  <text x={(strip.from.x + strip.at.x) / 2} y={(strip.from.z + strip.at.z) / 2 - .4}
+                    textAnchor="middle" fontSize=".55" fontWeight="800" fill="#9c4511"
+                    stroke="#fff" strokeWidth=".14" paintOrder="stroke">{feedCordFeet} ft</text>
+                  {strip.runs.map((run) => {
+                    const outward = run.to.x < strip.at.x ? -1 : 1
+                    const cord = run.cordFeet === 0 ? 'direct' : run.cordFeet ? `${run.cordFeet} ft` : 'too far'
+                    return (
+                      <g key={run.id}>
+                        <path d={`M${strip.at.x} ${strip.at.z}L${run.to.x} ${run.to.z}`}
+                          stroke="#c25a17" strokeWidth=".22" strokeLinecap="round" strokeDasharray={run.optional ? '.5 .3' : undefined}>
+                          <title>{`${strip.label} to the ${run.label}${run.optional ? ' (optional)' : ''}: ${run.cordFeet === 0 ? 'plugs in directly' : run.cordFeet ? `${run.cordFeet} ft extension cord` : 'no stock cord reaches'}, about ${run.reachFeet} ft run`}</title>
+                        </path>
+                        <text x={(strip.at.x + run.to.x) / 2 + outward * .5} y={(strip.at.z + run.to.z) / 2}
+                          textAnchor={outward < 0 ? 'end' : 'start'} fontSize=".55" fontWeight="800" fill="#9c4511"
+                          stroke="#fff" strokeWidth=".14" paintOrder="stroke">{cord}</text>
+                      </g>
+                    )
+                  })}
+                </g>
+              ))}
+              {power.outlets.map((item) => (
+                <g key={item.id} data-outlet={item.id} transform={`translate(${item.x} ${item.z})`}>
+                  <title>{`${item.label}: ${item.kind === 'duplex' ? 'duplex receptacle' : 'unidentified plate, maybe not an outlet'}, about ${item.height} ft up`}</title>
+                  <rect x="-.45" y="-.45" width=".9" height=".9" rx=".12"
+                    fill={item.kind === 'duplex' ? '#c25a17' : '#fff'} stroke={item.kind === 'duplex' ? '#fff' : '#c25a17'}
+                    strokeWidth=".1" strokeDasharray={item.kind === 'duplex' ? undefined : '.2 .15'} />
+                  {item.kind === 'unidentified' && <text y=".25" textAnchor="middle" fontSize=".65" fontWeight="800" fill="#9c4511">?</text>}
+                </g>
+              ))}
+              {power.strips.map((strip) => (
+                <g key={strip.id} transform={`translate(${strip.at.x} ${strip.at.z})`}>
+                  <title>{`${strip.label}, surge protected: ${[...strip.direct, ...strip.runs.map(({ label }) => label)].join(', ')}`}</title>
+                  <rect x="-.8" y="-.3" width="1.6" height=".6" rx=".12" fill="#fff" stroke="#c25a17" strokeWidth=".14" />
+                </g>
+              ))}
+            </g>
+          )}
+          <text x={bounds ? (bounds.minX + bounds.maxX) / 2 : 0} y={bounds ? bounds.maxZ + 2 : -37}
+            textAnchor="middle" fontSize="1" fill="#526559">DOWNSTAGE / AUDIENCE</text>
         </svg>
       </div>
-      <aside className="stage-input-list" aria-label="Production input patch list">
+      {venue.schematic ? (
+        <aside className="stage-input-list" aria-label="Proposed microphone and DI input list">
+          <header className="stage-input-header">
+            <h2>{directInputs.length ? 'Inputs' : 'Mic inputs'} <span>{totalInputCount}</span></h2>
+            <p>{microphones.length} proposed microphones{directInputs.length
+              ? <> <span aria-hidden="true">/</span> {directInputs.length} DI</> : null}</p>
+          </header>
+          <ol tabIndex={0} aria-label="Microphone and DI inputs">
+            {micInputs.map(({ item, channels }) => (
+              <li key={item.name}><strong>{channels}</strong><span>{item.name.replace(/^Mic: /, '')} ({item.label})</span></li>
+            ))}
+            {directInputs.map(({ item, channel }) => (
+              <li key={item.name}><strong>{channel}</strong><span>{item.name.replace(/^DI: /, '')} ({item.label})</span></li>
+            ))}
+          </ol>
+        </aside>
+      ) : <aside className="stage-input-list" aria-label="Production input patch list">
         <header className="stage-input-header">
           <h2>Input patch <span>{channelCount}</span></h2>
           <p>{channelCount - 4} microphones <span aria-hidden="true">/</span> 4 DI channels</p>
@@ -111,7 +371,7 @@ export default function StagePlan({ scene }: {
           ))}
         </ol>
         {scene !== 'barber' && <p className="stage-input-reserved">Input 3 reserved for violin soloist.</p>}
-      </aside>
+      </aside>}
       </div>
     </div>
   )

@@ -7,15 +7,482 @@ A responsive audience seating planner for an orchestra-level auditorium. Configu
 - `npm run dev` starts the development server.
 - `npm run build` creates a production build.
 - `npm run lint` runs Oxlint.
+- `npm run test:venues` checks venue lineups, URL selection, room transforms, panorama landmark registration and the projected-room UV inverse.
+- `npm run test:click-track` checks Crossroads click-track capacity and run estimates.
 
 Built with React, TypeScript, and Vite.
+
+## Venues
+
+The **Venue** selector switches between **Meydenbauer** (the original venue)
+and **Crossroads Community Center**. Venue selection is included in the URL;
+for example, `?venue=crossroads#/stage` and `?venue=crossroads#/3d` link directly
+to Crossroads. Existing Meydenbauer hash links remain valid. Switching venues
+does not discard Meydenbauer's audience settings or selected piece scene.
+
+Crossroads also has a **Click Wiring** tab at `?venue=crossroads#/wiring`.
+It is a subway-style connection schematic, not a stage-position drawing:
+laptop and interface feed the three amps directly, then labeled amp
+channels, passive splitter hubs and small listener dots. The wireless
+transmitter is fed from a spare winds-amp output; receivers are shown
+separately, including assigned and unassigned receivers. Amp routes use purple,
+green and gold to match the stage chair groups; wireless links are dashed blue.
+The map reuses the selected layout's click-track plan. Extension lengths appear
+as colored cable badges directly on the shared feeds and musician branches:
+blue for 10 ft, purple for 2 m and teal for 6 ft. Dashed amber `NO EXT`
+branches identify players relying on their headphone cord alone; each stop
+shows the headphone-cord length still needed for the planned floor route.
+`OWN` marks the conductor's confirmed long cord. A compact key beneath the
+wireless receivers shows stock usage and the headphone-only player count,
+instead of an allocation table above the map. An interactive **Equipment
+checklist** includes camera and recording equipment, patch cables, extension
+stock, listening sets, power gear, wireless receivers and optional spares.
+Individual cord-reach estimates remain on the
+map for venue day. Check off complete
+quantities while inventorying, then use **Clear all** to reset it for day-of
+packing. Checkmarks are saved per venue in browser
+`sessionStorage`, surviving reloads and view changes in that tab, but not
+permanently after the tab is closed. Storage failures are shown inline.
+Checking an item does not edit the inventory or cable allocation.
+The three 1/4-inch patch-cable checklist entries are listed by estimated length;
+refer to the connection notes for plug compatibility before use.
+Power extensions are grouped by length, including the optional camera cord.
+The front audio cart is provided by the venue and the electric violin player
+brings their own amp, so neither is on the packing list. The power plan still
+reserves an outlet for the player's amp.
+On smaller screens, scroll the diagram horizontally to keep labels readable.
+Switching to Meydenbauer from this tab returns to Stage because no Meydenbauer
+click-track plan is defined.
+
+Crossroads has a **community-room orientation comparison** in the 3D tab.
+It opens in the **walkable photo-projected room**, looking from the window side
+at 15 ft high, near the low point of the ceiling. The field of view automatically
+frames the whole orchestra, including on narrow screens. The **Room view** and **Camera**
+menus sit in the top navigation bar beside the venue picker. Choosing **Free view**
+after a camera, or pressing Home, restores the default view. The same menu offers:
+
+- **Rear camera (by glass)**: instead of standing 100+ ft back, the rear tripod
+  stands 1.5 ft inside the park windows on the conductor's center line, with the lens
+  7.5 ft above the floor (the Meydenbauer 3 ft platform plus 4.5 ft tripod). Its focal
+  length is fitted so every orchestra object fills a 16:9 frame (about 24 mm equivalent
+  at the default placement; the Meydenbauer 85 mm would show little more than the conductor).
+- **Stage DJI**: the 120 degree DJI and conductor-facing phone pole between the conductor
+  and the center winds. On the flat Crossroads floor the DJI tilts 20 degrees down to
+  take in the seated winds. It also appears on the Crossroads stage diagram.
+- **Rear-wall table phone**: a landscape phone on its main (1x) camera, modeled as about
+  26 mm full-frame equivalent like the conductor phone, angled across the orchestra
+  toward the conductor from the actual rear wall, opposite the windows. The phone sits
+  on a small tabletop tripod, 4 ft above the floor, on a 3 by 2 ft table clear of the
+  rear exit alcove. The table also appears on the Stage plan. Seated players are not
+  modeled, so check the phone's sightline and clearances on site.
+- **Kitchen sill phone (brass)**: a landscape phone on its main camera (about 26 mm
+  equivalent) from the upstage end of the kitchen serving opening, level with the
+  winds, panned to center the brass, their stands and the trumpet riser left to right.
+  The small sill clamp is modeled at an estimated 3.9 ft lens height, with its marker
+  on the Stage plan. Confirm the sill support and opening clearance on site.
+  The phone moved 3.5 ft along the sill with the downstage layout shift to retain its brass framing.
+  Phone main lenses vary from roughly 24 to 28 mm equivalent, so both framings are approximate.
+
+All four show a 16:9 frame overlay; dragging or moving leaves the camera view. The movable 3D room remains available from
+**Room view**, and Home restores its default orbit. The fixed 360 and original
+schematic modes, the orientation presets panel, the tripod and overhead shortcuts,
+and the approximate-area tint have been removed, as has the on-screen **Fit study**
+list (`placementWarnings` in `src/CrossroadsRoom.ts` still computes it for the tests). The actual orchestra models and
+relative player spacing are reused without scaling. The saved placement (or the
+default lengthwise placement) is used; it does not change the Stage plan or other venues.
+
+The **lengthwise layout is committed** and is the only active arrangement in
+Stage, Click Wiring and room views. The wider candidate is no longer selectable.
+The conductor's back faces the windows. The default placement is 3.5 ft farther
+downstage than the previous rear-wall arrangement, so the trumpet riser stays inside
+the modeled room and clears the rear-exit fin. The same placement is used for the
+Stage outline, room-fixed equipment and 3D view, without changing internal spacing.
+This is geometric clearance in the approximate model, not verified exit access.
+It keeps the lineup unchanged: the tuba joins the horn line
+directly behind bassoon 2, the horns move one chair toward the center line, the
+trombones and trumpets slide one chair along their 15 degree line (trombone 1 takes
+the old tuba seat). Percussion moves back in line with the horn and brass row on
+stage right, and the piano takes its old place beside the outer winds, with the open lid toward
+stage right. When flute 4 was added to the outer end of the flute row, the piano moved 1 ft
+upstage to keep about 1 ft of clearance; moving it outward would overflow the short wall.
+Both turn so the percussionist and pianist face the conductor; the harp
+is unchanged. The modeled bounding width is about 32.8 ft instead of 39.2 ft, leaving
+roughly 1.6 ft per side of the nominal 36 ft wall, and the depth is about 34.4 ft
+because percussion now sets the back line in the clear exit-side corner. The piano sits
+roughly on the axis of the wind pair's stage-right capsule, facing it with the closed spine.
+Brass bell axes still pass beside the wind
+pair, but the nearest trombone's axis now misses it by about 6 ft instead of 9 ft.
+This shared arrangement survives refreshes and view changes. Click-track cable endpoints
+and estimates follow the selected musician positions; splitter marks follow their assigned listeners,
+and the strings headphone amp sits at the audio hub. First and second
+violins are shifted toward stage right from their original positions. The
+first-violin desk is now the same distance from the conductor as the front
+cello desk, with about 1.5 ft of chair-edge clearance to second violins. The
+audio hub between the conductor
+and orchestra is the room's two-tier utility cart, estimated at about 40 by 18 in
+with a 33 in top shelf from the center panorama and oriented lengthwise toward the
+orchestra. It holds the laptop, interface,
+recorder and strings headphone amp. The winds amp and wireless transmitter sit
+on the floor between the two wind rows, and the brass amp sits on the floor just in front of the
+horn and tuba row (between the tuba and bassoon 2), so one long line-level lead runs from the cart to each. From
+there, the flute/clarinet group, double reeds, horns and trumpets/trombones use
+short extension-fed splitters, while flute 1, clarinet 1 and tuba take
+individual runs. Four violins and the cellos each share an
+extension-fed splitter from the strings amp. The conductor, second violin 2
+(the stand partner, on the inside chair nearest the cart) and viola connect directly to it, with the conductor's own
+cord confirmed long enough. Flute 4 joins the flute/clarinet splitter.
+All five players share one channel and volume setting.
+The plan reserves actual cables that fully reach each splitter, then assigns
+the remaining extensions longest-first to the longest musician runs, without
+assuming a headphone-cord length. Six of the 25 extensions feed splitters,
+leaving 19 for 30 wired musicians. The 11 musicians without extensions need
+headphone cords between 4.8 and 8.0 ft for the planned floor routing; the Click
+Wiring view lists the exact cord requirements and cable buckets.
+Direct diagonal cords can be shorter. The conductor's confirmed long cord is excluded.
+The cart size is a photo estimate, not a verified equipment or access clearance.
+Room rotation and translation do not change the Stage diagram.
+
+The nominal 36 by 58 ft room envelope comes from
+[Bellevue's rental dimensions](https://bellevuewa.gov/sites/default/files/media/pdf_document/2022/CCC-Rental-Fees.pdf).
+Feature positions and camera poses come from an approximate spherical fit of
+community-room tour [image 1](https://kuula.co/share/hwmg4/collection/7DsZx) and
+[image 5](https://kuula.co/share/hwm8B/collection/7DsZx), not a survey.
+The viewer now uses only the center-room panorama (image 1), not the kitchen
+perspective. Its 4096 by 2048 local copy is in
+`public/crossroads` to avoid remote texture CORS failures. Saved kitchen-view
+and schematic selections migrate to the photo-projected room and committed
+layout. Saved custom placement is preserved; the former across-room default
+changes to the new lengthwise default. The former lengthwise default also shifts
+3.5 ft downstage to clear the modeled rear-exit fin; custom placements remain unchanged.
+The source tour remains
+the attribution reference; public viewing does not establish redistribution
+rights. Obtain permission before publicly redistributing the reference photo.
+
+The projection is exact only from the source camera position. A single panorama cannot support correct depth occlusion. Use the separate movable room
+to orbit and pan. Markers there show estimated feature spans,
+not reconstructed walls, ceiling, counter volumes or a verified clear-floor plan.
+Expect roughly 2-4 ft feature-position uncertainty plus unquantified scale error.
+The 36 by 58 ft envelope is the scale anchor, not an independent measurement.
+
+**Photo-projected room** (approximate) is a 2.5D middle ground. The same
+center panorama is projected from the fitted tripod onto a low-poly proxy: a flat
+floor, the walls on the nominal 36 by 58 ft envelope (with the rear exit alcove), and
+an **estimated butterfly ceiling**. The ceiling is not flat: two planes slope down
+to a valley at the divider track, about 31.5 ft from the rear wall. The estimate is
+about 14.5 ft at the valley, 23.5 ft at the rear wall and 20.4 ft at the window wall,
+good to roughly 1.5 ft. It comes from tracing the wall/wood-ceiling junction along
+both long walls in the center panorama and fitting a line to each half (the window
+half fits cleanly; the rear half is noisier). See `roomCeiling` and
+`ceilingHeightAt()` in `src/CrossroadsRoom.ts`. A shader takes the ray from the tripod to each surface
+point, rotates it into the camera's optical frame with the same matrix as
+`panoramaDirection()` (`roomToOpticalMatrix()` / `panoramaUV()` in
+`src/CrossroadsRoom.ts`), and looks up the equirectangular pixel. From the tripod
+it matches the 360 photo; elsewhere it is a visual aid, not a reconstruction.
+Navigation matches the venue 3D flyaround (shared `src/FlightNavigation.ts`):
+left-drag looks around from a fixed position, Shift/Ctrl/Command+left-drag or
+right-drag pans, WASD flies along the view direction, Q/E move down/up at 8 ft per
+second, and Shift raises that to 20 ft per second. Scroll out for a cutaway
+(inward-facing walls hide the near side); the camera stays above the floor and
+within 40 ft of the room. Home returns to the default view. Parallax is only plausible within a few feet of
+the tripod: chairs, tables, the serving counter and the ceiling beams are baked
+into the floor and walls, so they smear and slide as you move. Every surface shows the plain projected photo;
+far, grazing or occluded areas are visibly stretched rather than tinted. The orchestra models, spacing,
+footprint outline and exit study bands are the same as the other views.
+
+**Rear exit alcove (photo estimate, about 1 ft).** The rear wall is not flat at the
+kitchen-side corner: a red fin juts into the room beside the rear exit door, and the
+door sits in a recess. `communityRoom.rearAlcove` and `roomOutline` in
+`src/CrossroadsRoom.ts` model it, and the projected-room walls, floor, ceiling and
+the model-view outline follow that outline. The values come from the center
+panorama alone: bearings to the vertical edges (rear wall/fin corner, fin front
+corner, door wall/kitchen-side corner) were intersected with the rear-wall and
+kitchen-side planes, and floor-contact depths were cross-checked after a 5% range
+correction that puts the rear and kitchen-side walls at 0. The fin's side face is
+about 6.9 ft from the kitchen-side plane, the fin is about 0.9 ft wide and about
+8.9 ft deep, and the door wall is about 6.8 ft out from the rear wall with the door
+spanning roughly 0 to 4.4 ft. The folded 6 ft table leaning along the fin is a
+consistency check: its near end lands 6.2 to 6.7 ft from the rear wall, as a 72 in
+table set against the wall should. Expect about 1 ft of error in each value. A 3 ft
+exit band sits in front of the recessed door, and `placementWarnings` flags when the
+bounding footprint reaches the fin or that approach. A test checks that the modeled
+edges land within 4 pixels of the traced columns in `hwmg4.jpg`.
+
+Fit checks use the rotated orchestra bounding rectangle, not detailed object
+collisions, playing clearances or audience seating. Exit study bands extend 3 ft
+into the room and 2 ft either side of the fitted door leaf. They are conservative
+visual prompts, not code-compliant exit clearances or the full door assemblies.
+The unchanged layout is approximately 39 by 31 ft: end-wall orientations exceed
+the nominal 36-ft width, while across-room options leave little room in front.
+No orientation establishes safe occupancy or acoustic suitability. The controls
+include practical listening tests for kitchen/HVAC noise and reflective surfaces;
+there is no measured acoustic or noise model.
+
+The **Stage** tab draws the estimated 36 by 58 ft room outline used by the 3D view.
+It does not assert actual stage size, height, risers or access routes.
+Audience planning, piece scenes and house lighting are omitted until confirmed.
+A proposed microphone layout is shown in both Stage and 3D views,
+but exact positions, heights, and input patch are not confirmed. A proposed
+click-track map is shown on the Stage view (the subway map, cable key and checklist
+live on the **Click Wiring** page); amp placement and cable lengths are
+estimates from the schematic, not surveyed routes. Both views
+share the same musician positions and instrument models:
+
+- 2 first violins, 3 second violins, 1 viola, 4 cellos, 1 double bass
+- 1 grand piano and 1 harp
+- 4 flutes, 2 oboes, 3 clarinets, 2 bassoons
+- 3 horns, 2 trumpets, 3 trombones, 1 tuba
+
+That is 33 listed musicians, plus the percussionist and conductor.
+The Crossroads conductor podium is a single 30-inch-square, 8-inch-tall box;
+Meydenbauer retains its two-layer podium.
+Strings use shared desks: first
+violins face horizontally toward center, second violins face the conductor
+with their third player directly behind the right-hand player of the pair (from the players' own view).
+In the compact layout, that third second violin instead sits 3.7 ft behind the
+gap between first violin 2 and second violin 1 (away from the conductor), the
+closest spot keeping 1 ft chair clearance, so the violin hub stays compact.
+At each Crossroads violin desk, player 1 is downstage of player 2. Second violin 2
+(the stand partner) takes the inside chair nearest the audio cart, and second
+violin 1 the outside chair.
+In the original Crossroads plan, the first-violin desk center sits about 4 ft
+from the conductor, and the front cello desk center sits about 5 ft away on the
+other side. In the committed lengthwise layout, the first-violin and front
+cello desk centers are both about 5.2 ft from the conductor. Second violins sit nearer center,
+clear of the first violins; the viola sits upstage and toward stage right of
+the front cello desk, centered in the space of a two-player desk.
+Cellos face opposite the first violins, in two two-player
+desks forming a 2×2 arrangement, with the bass centered about 5 ft behind the
+back cello desk, facing the conductor. Winds form two straight rows (flutes/oboes, then
+clarinets/bassoons), with the principal players flanking the conductor's center
+line. Flute 4 extends the flute row outward, so the principals stay centered. The flute stands sit about 3 ft behind the back second violin, leaving
+room for the wind mic stand. The harp sits toward center stage, outside the
+outer flute player and upstage of the piano. The first two horns sit directly
+behind the bassoons, with horn 1 nearest the tuba and horn 2 in the middle.
+Horn 3 extends to horn 2's player-right. The remaining brass sits stage left,
+turned about 15° toward the conductor as one block anchored on the tuba: the
+tuba stand's player-right edge sits level with the horn stands. Clear seat-edge
+gaps between the horns, tuba, and nearest trombone are approximately equal, with
+the trombones extending from it along the same turned row. The two
+trumpets sit behind them aimed through the gaps between the
+trombones, keeping the
+brass well clear of the string mics. The schematic also includes individual wind
+and brass stands, a piano bench, an open piano lid and soundboard, and a bass stool.
+The bass is not shown, but its placement reserves a 2.4 ft by 1.5 ft space in front
+of the stool, slightly to the player's left. Its music stand sits ahead and to the
+player's right, and its mic stand sits about 1 ft in front of that space with a
+short boom aimed back at the f-holes.
+Stage-right percussion forms a
+compact L around a standing player who faces the conductor: the bass drum, crash
+cymbals, and suspended cymbal share a diagonal line toward the conductor, and the
+mark tree and triangle sit at 90 degrees on the player's left. The bass drum and
+cymbals share Meydenbauer's models. One percussionist is included in the lineup. The Stage
+view's right panel lists the proposed microphones as numbered inputs, with each stereo
+pair taking two inputs, followed by direct inputs; numbering follows the plan order and is not a confirmed patch.
+The committed layout adds a floor DI box for first violin 2's electric violin,
+beside that player's chair, as the last input.
+It appears on the map with the microphones under the "Mics & DI" layer.
+The proposed mic layout includes a conductor stereo pair (the same spaced AKG C414
+pair on an 8 ft stand used for the Meydenbauer overheads), first-desk string spots,
+a bass spot, wind and brass stereo pairs, a horn mic, a mono piano mic on a boom
+from downstage over the open soundboard, a harp mic,
+and stage-right auxiliary-percussion mic aimed at the crash cymbals in the middle
+of the line. The cardioid wind pair uses a 17 cm, 110° ORTF arrangement on a
+20 cm bar, with a 5 ft pole and a short angled boom ending 6 ft above the deck.
+The horn mic is centered behind horn 2. The wind and brass pairs each use a
+separate stereo bar. The brass pair is centered on trombone 2, with its straight
+upright stand 6.3 ft in front of the player. It has no boom, and its 20 cm
+spacer bar is parallel to the turned brass row.
+Both pencil mics sit 6 ft above the deck, aimed horizontally over the players'
+heads along the trumpets' and trombones' facing axis.
+These are planning marks, not a final production
+patch or surveyed placement.
+In the Crossroads 3D schematic, the wood-toned stage contrasts with the black
+trumpet riser, which is 2 m wide by 1 m deep and raised 5.4 inches above the deck.
+The trumpet chairs sit on the riser, and their music stands stand on the floor
+just in front of it, raised to keep the same reading height and leave more room on the riser.
+Venue definitions in `src/Venues.ts` hold stage tiers, plan outlines, available
+features, and schematic musician rows, desks, and percussion positions. Both views reuse the procedural stage
+builder; Meydenbauer retains its existing piece-specific production layouts
+and room lighting bake.
+
+### Crossroads click-track draft
+
+The Stage plan assigns the three listed eight-channel headphone amps to strings,
+winds, and brass. The current lengthwise layout keeps the interface and strings
+amp on the audio cart at (-0.5, -49.5). The winds amp sits on the floor at the
+center of the wind rows (-3, -60.5), between the two rows, and the brass amp sits
+2.5 ft in front of the horn and tuba row (toward the conductor), centered across the brass,
+halfway across the 5 ft gap between the tuba and bassoon 2. Both
+positions are derived from the seats, so they follow layout changes. Where several players sit away
+from an amp, a shared extension feed runs to a passive headphone splitter on the floor near them, and
+those players plug assumed 10 ft cords into the splitter. This is a conditional
+routing scenario, not a verified match to the confirmed listening sets. Players on a
+splitter share one channel and volume level unless inline volume controls are
+added. The six splitters are centered between their assigned players, so their
+positions and cable estimates follow changes to the layout:
+
+- Violin splitter (1-to-4): both first violins and second violins 1 and 3.
+  Second violin 2, on the inside chair nearest the cart, keeps a direct output and its own volume.
+- Cello splitter (1-to-4): all four cellos, between the front cello chairs.
+- Flute/clarinet splitter (1-to-5): flutes 2, 3 and 4 and clarinets 2 and 3,
+  between their two rows. Flute 1 and clarinet 1 retain direct amp outputs.
+- Double-reed splitter (1-to-4): both oboes and both bassoons, between the rows.
+- Horn splitter (1-to-3): all three horns.
+- Trumpet/trombone splitter (1-to-5): both trumpets and all three trombones.
+
+The conductor, second violin 2 and viola connect directly to separate strings-amp outputs.
+The conductor's own cord is confirmed long enough, so no extension is counted for it.
+The tuba connects directly to the brass amp.
+All 31 wired listeners get a channel. With the transmitter feed, 13 of 24 amp
+channels are used. Four LEKATO receivers are assigned: bass, piano, harp and
+percussionist. RX 5 and RX 6 are spare.
+Check reception and receiver batteries before use. The confirmed inventory is:
+
+- 1 Focusrite Scarlett 2i2, 4th generation.
+- 3 LZSIG eight-channel headphone amps.
+- 1 wireless transmitter and 6 receivers.
+- Stereo headphone extensions: 2 of 2 m, 15 of 6 ft and 8 of 10 ft.
+- 7 passive 5-way splitters.
+- 12 headphones with 1.2 m cords (about 3.94 ft).
+- 15 earbuds with unknown cord lengths.
+
+Some musicians are expected to bring their own headphones. Check their connectors
+and cord lengths, and measure the earbud cords, before assigning routes.
+The current six-hub layout uses 6 of the 7 owned 5-way splitters (violins,
+cellos, flute/clarinet players, double reeds, horns and trumpets/trombones),
+leaving 1 spare. No podium splitter is needed.
+Confirm supported combined headphone impedance before using passive
+output splitters; enough sockets alone does not establish a safe electrical load.
+All wireless receivers carry the transmitter's same mix.
+
+There is no source distributor. The Scarlett 2i2 feeds the amps directly:
+
+- Headphone out to the strings amp: 1/4 in TRS stereo cable, amp in stereo mode.
+- Line out 1 to the winds amp and line out 2 to the brass amp: 1/4 in TS mono
+  cables, with each amp's MONO button on.
+- Winds amp output 5 (1/8 in jack) to the LEKATO transmitter beside that amp:
+  short 3.5 mm TRS stereo cable. Start that output's volume low.
+
+The rear line outputs are balanced and carry only playback left (1) or right (2),
+so put the same click on both channels. A TRS lead from a balanced output puts
+opposite polarity in each ear and can cancel in mono mode; a TS plug avoids that.
+The Monitor knob sets both line outs; the headphone knob sets the strings feed.
+Confirm levels and amp switch settings before musicians plug in.
+
+The strings feed is a short patch, estimated at 5 ft, because the strings amp
+and interface share the cart. The line-level leads run out to the section amps:
+about 15 ft to the winds amp and 25 ft to the brass amp (1.25 times the
+straight-line distance, rounded up to 5 ft). Signal-cable inventory has not been reconfirmed; do not count
+the previous invoice's cables as available. Inventory one USB-C data cable
+for the 4th-generation 2i2 (plus a laptop-side adapter or suitable USB-A
+cable if needed), one
+1/4 in TRS stereo cable (about 5 ft), one 1/4 in TS mono cable of about 15 ft
+for winds, one of about 25 ft for brass, and one short 3.5 mm stereo cable for the transmitter.
+These are analog signal leads, not the listener extension inventory.
+Actual clear cable routes may be longer; tape the two long leads along the floor
+away from walkways.
+
+Each headphone cord run is estimated as the drop from the listener's ears to the
+floor (3.75 ft seated, 6 ft for the conductor standing on the 8 in podium, plus
+5.4 in for the trumpet riser), plus 1.1 times the straight-line floor distance
+for routing around chair legs, plus 1 ft of slack. Splitter feeds lie on the
+floor, so they are 1.1 times the floor distance plus 0.5 ft. The latest layout's
+shared feeds from each section's amp are:
+
+| Floor hub | Amp | Feed estimate | Assigned extension |
+| --- | --- | ---: | ---: |
+| Violin | Strings (cart) | 8.4 ft | 10 ft |
+| Cello | Strings (cart) | 9.9 ft | 10 ft |
+| Flute/clarinet | Winds | 5.5 ft | 6 ft |
+| Double-reed | Winds | 7.1 ft | 10 ft |
+| Horn | Brass | 7.6 ft | 10 ft |
+| Trumpet/trombone | Brass | 8.1 ft | 10 ft |
+
+These are conservative floor routes, not minimum direct cord lengths.
+For example, Clarinet 1 is only 2.9 ft horizontally from the winds amp.
+The floor-route estimate is 8.0 ft because it adds the vertical rise and slack.
+A direct diagonal cord is about 4.75 ft, or 5.75 ft with 1 ft of slack, assuming
+an unobstructed path from the floor amp to the player's ears.
+
+Flute/clarinet-hub listener runs are 7.5 or 9.0 ft; double-reed-hub runs are
+8.0 ft, including the ear-to-floor drop and slack. Flute 4's 9.0 ft run from
+the shared splitter receives a 10 ft extension in the longest-first allocation.
+The principals' direct runs are 8.0 ft for flute 1 and clarinet 1. From the horn hub, horns 1, 2 and 3 run 8.1,
+4.8 and 8.1 ft; from the trumpet/trombone hub, runs are 6.7 to 9.0 ft. The tuba
+runs 7.5 ft directly from the brass amp. From the violin hub, runs are 8.7 and 6.6 ft for the
+first violins 1 and 2, and 8.1 and 8.7 ft for second violins 1 and 3; second violin 2
+runs 8.2 ft directly from the amp. The conductor's direct run is about 13.1 ft and uses their
+confirmed long cord without an extension.
+Extensions are allocated from the actual stock without assuming a headphone-cord
+length. Shared feeds are served first, longest feed first, using the shortest
+sufficient cable. Longer feeds can chain available extensions; any remaining
+feed deficit is reported explicitly. Remaining cables go one per wired musician,
+longest extension to longest listener run. Equal-length runs retain their plan order.
+The conductor uses their confirmed long cord and takes no extension.
+
+| Cable bucket | Owned | Splitter feeds | Musicians | Spare |
+| --- | ---: | ---: | ---: | ---: |
+| 10 ft | 8 | 5 | 3 | 0 |
+| 2 m (about 6.56 ft) | 2 | 0 | 2 | 0 |
+| 6 ft | 15 | 1 | 14 | 0 |
+
+This leaves 11 of the 30 wired musicians without extensions. Their headphone
+cords must cover the full estimated run:
+
+| Headphone cord for planned floor route | Players without an extension |
+| ---: | --- |
+| 8.0 ft | Clarinet 1 |
+| 7.5 ft | Flute 3, Clarinet 3, Tuba 1 |
+| 7.4 ft | Cellos 1-4 |
+| 6.7 ft | Trombone 2 |
+| 6.6 ft | First violin 2 |
+| 4.8 ft | Horn 2 |
+
+This is a deficit of 11 individual extensions, not necessarily 11 purchases if
+those players bring sufficiently long headphone cords. Assigned extensions leave
+at most 2.7 ft for the headphone cord to cover in this layout, so a 1.2 m cord
+reaches on those assigned runs. Earbud and BYO cord lengths remain unverified.
+The connection checklist also reports each extended player's residual
+floor-route headphone-cord requirement, rounded up to 0.1 ft. All allocations recalculate
+when the venue layout changes; these tables describe the current compact layout.
+
+The Click Wiring checklist lists each listener's amp channel, splitter, run estimate,
+assigned extension and floor-route headphone cord. Measure the real route before
+cutting or taping cables. Check whether a suitable stereo lead/adapter for the
+LEKATO transmitter is included. Secure all cables away from walkways and access routes.
+
+### Amp power
+
+Each headphone amp has only a 1 m power cord. The center 360 photo clearly shows two
+duplex receptacles low on the serving-counter face, about 27 ft and 38 ft from the rear
+wall. The plate under the chair rail by the grand piano (exit wall, about 17 ft from the
+rear wall) is treated as an outlet too; the plate at the divider pillar base may be a data
+jack (`roomOutlets` in `src/CrossroadsRoom.ts`). Confirm every outlet on site. The Click
+Wiring page's **Amp power** plan (`createAmpPowerPlan` in `src/ClickTrackPlan.ts`) maps
+the amps into the room with the 3D view's default placement, and the Stage page's
+**Amp power** layer (off by default) draws the same outlets, strips and cords over the stage plan:
+
+- Rear-end counter outlet, 25 ft heavy-duty (14 AWG) extension cord, about 23.5 ft required
+  including slack, to the audio hub strip on the cart. The strings amp, laptop charger and electric violin
+  speaker amp plug in directly. Optionally, a 10 ft cord runs to a USB charger at the DJI pole base.
+- The other receptacle of the rear-end counter duplex, 25 ft extension cord, about 23.2 ft
+  required including slack, to a floor strip between the winds and brass amps. The downstage
+  shift makes this outlet nearer than the piano outlet. The strip sits midway between the amps, and a
+  10 ft cord runs from it to each amp.
+
+Runs use straight distance x 1.25 plus 1 ft slack, minus the amp's own cord, rounded up
+to 10, 15, 25 or 50 ft. Each strip plugs directly into a wall receptacle; confirm available
+sockets and circuit capacity on site. No strip feeds another strip and no
+extension cord feeds another. Strict venues may object to a strip on an extension cord; a strip
+with a built-in 25 ft cord avoids that. Tape cords flat or use cable ramps, keep exit doorways
+clear, and cross audio leads at right angles.
 
 ## Website hosting
 
 ### GitHub Pages
 
 The public planner is hosted at
-https://redmondtechorchestra.org/meydenbauer-stage/.
+https://redmondtechorchestra.org/stage/.
 The GitHub Pages URL redirects to this inherited organization domain.
 The GitHub Pages workflow deploys on pushes to `main`, and can also be run
 manually in Actions. It installs the lockfile dependencies, runs lint, builds
@@ -276,6 +743,18 @@ with the 3D scene and shows musician chairs and facing directions,
 instrument footprints, stage tiers, and numbered microphone bases with boom/
 capsule positions. An adjacent input patch list labels channels 1-28, including
 the stereo keyboard DIs and speaking mic. Input 3 is reserved outside Barber.
+The map's layer controls independently show or hide musicians and their
+instruments, microphones and DI boxes ("Mics & DI"), cameras (the stage DJI pole and,
+at Crossroads, the glass-wall camera and table and kitchen phones), and, at Crossroads, click wiring and its equipment
+markers. Only musicians and Mics & DI are shown by default; cameras, click wiring and
+amp power are hidden. Stage structures and the audio cart stay visible for context. Layer
+choices last while switching views; the sidebar and 3D view are unaffected.
+Camera markers share a blue symbol and use the same names as the 3D camera menu:
+Stage DJI, Rear camera (by glass), Rear-wall table phone, and Kitchen sill phone (brass).
+At Crossroads, every filter state uses the same nominal 36 by 58 ft room outline,
+including the rear-exit recess, registered to the 3D layout. The old placeholder deck
+rectangle is not drawn. The full room stays in frame and the audience label sits
+outside the window-side boundary, regardless of which layers are visible.
 The audience-facing **Audience** view remains unchanged.
 The top view places the audience below and stage right on the left.
 Dimension labels, the introductory orientation sentence and footer legend are omitted from

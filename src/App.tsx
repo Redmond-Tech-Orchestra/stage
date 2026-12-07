@@ -9,20 +9,29 @@ import {
 } from 'react'
 import './App.css'
 import type { VenueSeat } from './Venue3D'
+import type { StagePlanLayers } from './StagePlan'
 import SceneSelector, { type StageScene } from './StageScenes'
+import { crossroadsCompact, venues, venueFromSearch, type VenueId } from './Venues'
+import { comparisonStorageKey, loadRoomComparison } from './CrossroadsRoom'
 
 const Venue3D = lazy(() => import('./Venue3D'))
+const CrossroadsRoom3D = lazy(() => import('./CrossroadsRoom3D'))
 const StagePlan = lazy(() => import('./StagePlan'))
+const ClickWiring = lazy(() => import('./ClickWiring'))
 
 type Zone = 'Front' | 'Middle' | 'Rear'
-type PreviewMode = '2d' | 'stage' | '3d'
+type PreviewMode = '2d' | 'stage' | '3d' | 'wiring'
 const viewRoutes: { mode: PreviewMode; path: string; label: string }[] = [
   { mode: '2d', path: '/audience', label: 'Audience' },
   { mode: 'stage', path: '/stage', label: 'Stage' },
   { mode: '3d', path: '/3d', label: '3D' },
+  { mode: 'wiring', path: '/wiring', label: 'Click Wiring' },
 ]
-const previewModeFromUrl = (): PreviewMode =>
-  viewRoutes.find((route) => `#${route.path}` === window.location.hash)?.mode ?? '2d'
+const previewModeFromUrl = (): PreviewMode => {
+  const mode = viewRoutes.find((route) => `#${route.path}` === window.location.hash)?.mode ?? '2d'
+  const venue = venues[venueFromSearch(window.location.search)]
+  return (!venue.audience && mode === '2d') || (venue.id !== 'crossroads' && mode === 'wiring') ? 'stage' : mode
+}
 
 type Position = 'Left' | 'Center' | 'Right'
 type AdmissionCategory = 'premium' | 'reserved' | 'general' | 'accessible'
@@ -412,6 +421,11 @@ function DimensionInput({ label, value, min = 1, max, onChange, onMax, onIncreme
 }
 
 function App() {
+  const [venueId, setVenueId] = useState<VenueId>(() => venueFromSearch(window.location.search))
+  const [initialRoomComparison] = useState(loadRoomComparison)
+  const [roomComparison, setRoomComparison] = useState(initialRoomComparison.comparison)
+  const [roomStorageError, setRoomStorageError] = useState(initialRoomComparison.error)
+  const venue = venueId === 'crossroads' ? crossroadsCompact : venues[venueId]
   const [sections, setSections] = useState(createDefaultSections)
   const [hoveredSectionId, setHoveredSectionId] = useState<string | null>(null)
   const [rowLocks, setRowLocks] = useState<Record<Zone, boolean>>({
@@ -433,6 +447,13 @@ function App() {
   const [showSectionLabels, setShowSectionLabels] = useState(false)
   const [previewMode, setPreviewMode] = useState<PreviewMode>(previewModeFromUrl)
   const [stageScene, setStageScene] = useState<StageScene>('barber')
+  const [stageLayers, setStageLayers] = useState<StagePlanLayers>({
+    musicians: true,
+    microphones: true,
+    clickWiring: false,
+    power: false,
+    cameras: false,
+  })
   const [isLargeScreen, setIsLargeScreen] = useState(
     () => window.matchMedia('(min-width: 1251px)').matches,
   )
@@ -447,17 +468,37 @@ function App() {
     ? controlsPanelPreferences.desktop
     : controlsPanelPreferences.mobile
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(comparisonStorageKey, JSON.stringify(roomComparison))
+    } catch (error) {
+      console.error('Could not save the room comparison.', error)
+      // oxlint-disable-next-line react/set-state-in-effect
+      setRoomStorageError('Some comparison changes could not be saved in this browser.')
+    }
+  }, [roomComparison])
+
   useEffect(() => () => {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
   }, [])
 
   useEffect(() => {
-    const syncRoute = () => setPreviewMode(previewModeFromUrl())
-    if (!viewRoutes.some((route) => `#${route.path}` === window.location.hash)) {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/audience`)
+    const syncRoute = () => {
+      setVenueId(venueFromSearch(window.location.search))
+      const mode = previewModeFromUrl()
+      setPreviewMode(mode)
+      const route = viewRoutes.find((item) => item.mode === mode)!
+      if (window.location.hash !== `#${route.path}`) {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${route.path}`)
+      }
     }
+    syncRoute()
     window.addEventListener('hashchange', syncRoute)
-    return () => window.removeEventListener('hashchange', syncRoute)
+    window.addEventListener('popstate', syncRoute)
+    return () => {
+      window.removeEventListener('hashchange', syncRoute)
+      window.removeEventListener('popstate', syncRoute)
+    }
   }, [])
 
   useEffect(() => {
@@ -1048,11 +1089,23 @@ function App() {
     }
   }
 
+  const venue3DPreview = <Venue3D
+    key={venueId}
+    venue={venue}
+    seats={venue.audience ? venueSeats : []}
+    audienceTotal={audienceTotal}
+    totalCapacity={totalSeats}
+    stageScene={stageScene}
+    onSceneChange={setStageScene}
+    controlsHost={venueControlsHost}
+  />
+
   return (
     <main className={`app-shell${previewMode === '2d' ? ' is-auditorium' : ''}`}>
       <nav className={`view-nav${previewMode === '3d' ? ' has-venue-controls' : ''}`} aria-label="Planner views">
         <div className="preview-mode-toggle">
-          {viewRoutes.map((route) => (
+          {viewRoutes.filter((route) => (venue.audience || route.mode !== '2d')
+            && (venueId === 'crossroads' || route.mode !== 'wiring')).map((route) => (
             <a
               key={route.mode}
               id={`view-nav-${route.mode}`}
@@ -1066,6 +1119,8 @@ function App() {
                   <path d="M4 4h16v4H4zM5 12h2m4 0h2m4 0h2M5 16h2m4 0h2m4 0h2M5 20h2m4 0h2m4 0h2" />
                 ) : route.mode === 'stage' ? (
                   <path d="M4 5h16v14H4zM4 14h16M8 5v9m8-9v9M9 19v-5m6 5v-5" />
+                ) : route.mode === 'wiring' ? (
+                  <path d="M4 5h6v6h10M10 8v11h10M4 3v4m14 2v4m0 4v4" />
                 ) : (
                   <path d="m12 3 9 5v9l-9 5-9-5V8zm0 10 9-5m-9 5L3 8m9 5v9" />
                 )}
@@ -1074,6 +1129,24 @@ function App() {
             </a>
           ))}
         </div>
+        <label className="scene-selector venue-selector">
+          Venue
+          <select value={venueId} onChange={(event) => {
+            const nextId = event.target.value
+            if (nextId !== 'meydenbauer' && nextId !== 'crossroads') return
+            const nextMode = (!venues[nextId].audience && previewMode === '2d')
+              || (nextId !== 'crossroads' && previewMode === 'wiring') ? 'stage' : previewMode
+            const url = new URL(window.location.href)
+            if (nextId === 'meydenbauer') url.searchParams.delete('venue')
+            else url.searchParams.set('venue', nextId)
+            url.hash = viewRoutes.find((route) => route.mode === nextMode)!.path
+            window.history.pushState(null, '', url)
+            setVenueId(nextId)
+            setPreviewMode(nextMode)
+          }}>
+            {Object.values(venues).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
         <button
           className={`controls-menu-button${isControlsPanelOpen ? ' is-open' : ''}`}
           hidden={previewMode !== '2d'}
@@ -1094,7 +1167,7 @@ function App() {
         {previewMode !== '2d' && (
           <div className="view-nav-stage-controls">
             {previewMode === '3d' && <div className="view-nav-venue-controls" ref={setVenueControlsHost} />}
-            <SceneSelector scene={stageScene} onChange={setStageScene} />
+            {venue.pieceScenes && <SceneSelector scene={stageScene} onChange={setStageScene} />}
           </div>
         )}
       </nav>
@@ -1217,7 +1290,7 @@ function App() {
         </section>
 
         <section
-          className={`preview-panel${previewMode === '3d' ? ' is-3d' : previewMode === 'stage' ? ' is-stage' : ''}`}
+          className={`preview-panel${previewMode === '3d' ? ' is-3d' : previewMode === 'stage' ? ' is-stage' : previewMode === 'wiring' ? ' is-wiring' : ''}`}
           aria-labelledby={`view-nav-${previewMode}`}
         >
           <div className="preview-heading" hidden={previewMode !== '2d'}>
@@ -1376,19 +1449,23 @@ function App() {
           </div>
           {previewMode === 'stage' && (
             <Suspense fallback={<div className="venue-3d-loading">Building production stage plan...</div>}>
-              <StagePlan scene={stageScene} />
+              {venueId === 'crossroads' && roomStorageError && <p role="alert">{roomStorageError}</p>}
+              <StagePlan scene={stageScene} venue={venue} layers={stageLayers}
+                onLayerChange={(layer, visible) => setStageLayers((current) => ({ ...current, [layer]: visible }))} />
+            </Suspense>
+          )}
+          {previewMode === 'wiring' && venueId === 'crossroads' && (
+            <Suspense fallback={<div className="venue-3d-loading">Building click wiring map...</div>}>
+              {roomStorageError && <p role="alert">{roomStorageError}</p>}
+              <ClickWiring venue={venue} />
             </Suspense>
           )}
           {previewMode === '3d' && (
             <Suspense fallback={<div className="venue-3d-loading">Building 3D venue…</div>}>
-              <Venue3D
-                seats={venueSeats}
-                audienceTotal={audienceTotal}
-                totalCapacity={totalSeats}
-                stageScene={stageScene}
-                onSceneChange={setStageScene}
-                controlsHost={venueControlsHost}
-              />
+              {venueId === 'crossroads'
+                ? <CrossroadsRoom3D comparison={roomComparison} controlsHost={venueControlsHost}
+                    setComparison={setRoomComparison} storageError={roomStorageError} />
+                : venue3DPreview}
             </Suspense>
           )}
         </section>
