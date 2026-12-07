@@ -1,0 +1,250 @@
+export type VenueId = 'meydenbauer' | 'crossroads'
+export type OrchestraSection = 'First violins' | 'Second violins' | 'Violas' | 'Cellos'
+  | 'Basses' | 'Flutes' | 'Oboes' | 'Clarinets' | 'Bassoons' | 'Horns'
+  | 'Trumpets' | 'Trombones' | 'Tuba'
+
+export type StageTier = { width: number; depth: number; height: number; z: number }
+// A rotated row turns about its pivot; positive angles bring the stage-left (+x) end downstage.
+export type RowRotation = { angle: number; pivotX: number; pivotZ: number }
+export type MusicianRow = {
+  section: OrchestraSection
+  xs: number[]
+  z: number
+  faceConductor?: boolean
+  rotation?: RowRotation
+}
+export type MusicianGroup = {
+  x: number
+  z: number
+  angle: number
+  members: { section: OrchestraSection; xOffset: number; zOffset: number }[]
+}
+type DeskPlayers = { players: 1 | 2 }
+export type MusicianDesk = {
+  section: OrchestraSection
+  x: number
+  z: number
+  yaw?: number
+  // Numbers the desk's chairs in reverse, for example to seat the stand partner (player 2) on the inside.
+  reverseSeatNumbers?: boolean
+} & DeskPlayers
+export type VenueDefinition = {
+  id: VenueId
+  name: string
+  audience: boolean
+  pieceScenes: boolean
+  schematic: boolean
+  tiers: StageTier[]
+  planOutline: string
+  musicianRows: MusicianRow[]
+  musicianGroups: MusicianGroup[]
+  musicianDesks: MusicianDesk[]
+  // Yaw turns the tail from +z; the default π/2 points it toward stage left.
+  grandPianos: { x: number; z: number; yaw?: number }[]
+  harps: { x: number; z: number }[]
+  audioHub?: { x: number; z: number; width: number; depth: number }
+  // Floor DI boxes for instruments with a line output, each taking one console input.
+  directInputs?: { name: string; label: string; x: number; z: number }[]
+  percussion: {
+    instrument: 'Triangle' | 'Mark tree' | 'Bass drum' | 'Crash cymbals' | 'Suspended cymbal'
+    x: number
+    z: number
+    yaw?: number
+  }[]
+}
+
+// Floor space a seated double bass occupies, in feet relative to the stool:
+// centered ahead of the player and slightly to their left, including endpin and bowing room.
+export const doubleBassSpace = { forward: 1.2, right: -0.2, width: 2.4, depth: 1.5 }
+
+// A standing percussionist faces the conductor with the main instruments in a line in front
+// and the small instruments in a perpendicular leg on the player's left.
+const crossroadsConductor = { x: 0, z: -44 }
+const crossroadsPercussionSetup = (player: { x: number; z: number }): VenueDefinition['percussion'] => {
+  const yaw = Math.atan2(player.x - crossroadsConductor.x, player.z - crossroadsConductor.z)
+  const mark = (forward: number, left: number) => ({
+    x: player.x - Math.sin(yaw) * forward + Math.cos(yaw) * -left,
+    z: player.z - Math.cos(yaw) * forward - Math.sin(yaw) * -left,
+  })
+  return [
+    { instrument: 'Bass drum', ...mark(2.2, -2.2), yaw },
+    { instrument: 'Crash cymbals', ...mark(2.2, 0), yaw },
+    { instrument: 'Suspended cymbal', ...mark(2.2, 1.7), yaw },
+    { instrument: 'Mark tree', ...mark(-0.2, 1.9), yaw: yaw + Math.PI / 2 },
+    { instrument: 'Triangle', ...mark(-2.4, 1.9), yaw: yaw + Math.PI / 2 },
+  ]
+}
+// Turns a grand piano so its tail points at the conductor and the pianist faces them.
+const pianoFacingConductor = (x: number, z: number) => ({
+  x, z, yaw: Math.atan2(crossroadsConductor.x - x, crossroadsConductor.z - z),
+})
+
+// Align the tuba stand's player-right edge with the horn stands and equalize the clear seat-edge gaps.
+const crossroadsBrassPosition = { x: 7.657, z: -67.773 }
+const crossroadsBrassAngle = 15 * Math.PI / 180
+const crossroadsTrumpetRotation: RowRotation = {
+  angle: crossroadsBrassAngle,
+  pivotX: crossroadsBrassPosition.x,
+  pivotZ: crossroadsBrassPosition.z,
+}
+
+export const venues: Record<VenueId, VenueDefinition> = {
+  meydenbauer: {
+    id: 'meydenbauer',
+    name: 'Meydenbauer',
+    audience: true,
+    pieceScenes: true,
+    schematic: false,
+    tiers: [
+      { width: 48, depth: 16, height: 6, z: -72 },
+      { width: 48, depth: 8, height: 5, z: -60 },
+      { width: 48, depth: 8, height: 4, z: -52 },
+      { width: 54, depth: 8, height: 32 / 12, z: -44 },
+    ],
+    planOutline: 'M-24 -80H24V-48H27V-40H-27V-48H-24Z',
+    musicianRows: [],
+    musicianGroups: [],
+    musicianDesks: [],
+    grandPianos: [],
+    harps: [],
+    percussion: [],
+  },
+  crossroads: {
+    id: 'crossroads',
+    name: 'Crossroads Community Center',
+    audience: false,
+    pieceScenes: false,
+    schematic: true,
+    tiers: [{ width: 48, depth: 40, height: 0.25, z: -60 }],
+    planOutline: 'M-24 -80H24V-40H-24Z',
+    musicianDesks: [
+      { section: 'First violins', players: 2, x: -4, z: -45.5, yaw: -Math.PI / 2, reverseSeatNumbers: true },
+      // Second violin 2, the stand partner, takes the inside chair nearest the audio cart.
+      { section: 'Second violins', players: 2, x: -1.5, z: -49.85, reverseSeatNumbers: true },
+      // 3.5 ft directly behind the shared desk's right-hand player (from the players' own perspective).
+      { section: 'Second violins', players: 1, x: -3.73, z: -52.89 },
+      // One viola sits centered in the space reserved for a two-player desk.
+      { section: 'Violas', players: 1, x: 3.2, z: -50.1 },
+      { section: 'Cellos', players: 2, x: 5, z: -45.5, yaw: Math.PI / 2 },
+      { section: 'Cellos', players: 2, x: 9, z: -45.5, yaw: Math.PI / 2 },
+    ],
+    musicianRows: [
+      // Centered behind the back cello desk with room for the bass body and bow.
+      { section: 'Basses', xs: [14], z: -45.5, faceConductor: true },
+      // Wind seats list the principal first. Principals flank the conductor's center line, and flute 4 extends the row outward.
+      { section: 'Flutes', xs: [-1.5, -4.5, -7.5, -10.5], z: -58 },
+      { section: 'Oboes', xs: [1.5, 4.5], z: -58 },
+      { section: 'Clarinets', xs: [-1.5, -4.5, -7.5], z: -63 },
+      { section: 'Bassoons', xs: [1.5, 4.5], z: -63 },
+      { section: 'Horns', xs: [4.5, 1.5, -1.5], z: -68 },
+      // Trumpets aim through the gaps between the trombones.
+      {
+        section: 'Trumpets',
+        xs: [crossroadsBrassPosition.x + 4.5, crossroadsBrassPosition.x + 7.5],
+        z: crossroadsBrassPosition.z - 4,
+        rotation: crossroadsTrumpetRotation,
+      },
+    ],
+    musicianGroups: [{
+      ...crossroadsBrassPosition,
+      angle: crossroadsBrassAngle,
+      members: [
+        { section: 'Tuba', xOffset: 0, zOffset: 0 },
+        { section: 'Trombones', xOffset: 3, zOffset: 0 },
+        { section: 'Trombones', xOffset: 6, zOffset: 0 },
+        { section: 'Trombones', xOffset: 9, zOffset: 0 },
+      ],
+    }],
+    grandPianos: [{ x: -18, z: -45 }],
+    harps: [{ x: -12.7, z: -51.5 }],
+    percussion: crossroadsPercussionSetup({ x: -15, z: -62.5 }),
+  },
+}
+
+// Committed lengthwise layout: the tuba joins the horn line behind
+// bassoon 2, the horns move one chair toward the center line, and the trombones and trumpets slide
+// one chair along their 15° line. Percussion moves back in line with the brass on stage right, and
+// the piano takes its old place beside the outer winds, away from the first-violin spot microphone.
+// Both turn to face the conductor; the harp stays put.
+const compactBrassPosition = { x: 7.657, z: -67.773 }
+export const crossroadsCompact: VenueDefinition = {
+  ...venues.crossroads,
+  musicianDesks: venues.crossroads.musicianDesks.map((desk) =>
+    desk.section === 'First violins'
+      ? { ...desk, x: -5.2, z: -44.4 }
+      // The third second violin sits behind the gap between first violin 2 and second violin 1,
+      // 3.7 ft away from the conductor, the closest spot keeping 1 ft chair clearance, so the
+      // violin group stays compact around its splitter.
+      : desk.section === 'Second violins' && desk.players === 1
+      ? { ...desk, x: -8.54, z: -49.37 }
+      : desk.section === 'Second violins'
+      ? { ...desk, x: desk.x - 3 }
+      : desk),
+  // The room's two-tier utility cart, about 40 by 18 in from the center panorama.
+  audioHub: { x: -0.5, z: -49.5, width: 1.5, depth: 3.3 },
+  // The electric violin DI sits beside first violin 2, clear of the violin headphone splitter.
+  directInputs: [{ name: 'Electric violin (first violin 2)', label: 'DI', x: -7.7, z: -44.9 }],
+  musicianRows: [
+    ...venues.crossroads.musicianRows.filter(({ section }) => section !== 'Horns' && section !== 'Trumpets'),
+    { section: 'Horns', xs: [1.5, -1.5, -4.5], z: -68 },
+    { section: 'Tuba', xs: [4.5], z: -68 },
+    {
+      section: 'Trumpets',
+      xs: [compactBrassPosition.x + 1.5, compactBrassPosition.x + 4.5],
+      z: compactBrassPosition.z - 4,
+      rotation: { angle: crossroadsBrassAngle, pivotX: compactBrassPosition.x, pivotZ: compactBrassPosition.z },
+    },
+  ],
+  musicianGroups: [{
+    ...compactBrassPosition,
+    angle: crossroadsBrassAngle,
+    members: [0, 3, 6].map((xOffset) => ({ section: 'Trombones' as const, xOffset, zOffset: 0 })),
+  }],
+  // Shifted 1 ft upstage when flute 4 joined the outer end of the flute row; moving it outward would overflow the short wall.
+  grandPianos: [pianoFacingConductor(-14.5, -64.5)],
+  percussion: crossroadsPercussionSetup({ x: -11.5, z: -71.5 }),
+}
+
+export const stringDeskChairPositions = (
+  { x, z, players }: Pick<MusicianDesk, 'x' | 'z'> & DeskPlayers,
+  yaw: number,
+) => {
+  const offsets = players === 2 ? [-1.4, 1.4] : [0]
+  return offsets.map((offset) => ({
+    x: x + Math.cos(yaw) * offset,
+    z: z - Math.sin(yaw) * offset,
+  }))
+}
+
+// Non-conductor-facing rows face downstage (yaw π), turned by the row rotation.
+export const musicianRowSeats = ({ xs, z, rotation }: MusicianRow) => xs.map((x) => {
+  if (!rotation) return { x, z, yaw: Math.PI }
+  const { angle, pivotX, pivotZ } = rotation
+  const dx = x - pivotX
+  const dz = z - pivotZ
+  return {
+    x: pivotX + dx * Math.cos(angle) - dz * Math.sin(angle),
+    z: pivotZ + dx * Math.sin(angle) + dz * Math.cos(angle),
+    yaw: Math.PI - angle,
+  }
+})
+
+export const musicianGroupSeats = ({ x, z, angle, members }: MusicianGroup) => members.map((member) => ({
+  section: member.section,
+  x: x + member.xOffset * Math.cos(angle) - member.zOffset * Math.sin(angle),
+  z: z + member.xOffset * Math.sin(angle) + member.zOffset * Math.cos(angle),
+  yaw: Math.PI - angle,
+}))
+
+export const musicianLineup = (venue: VenueDefinition) => {
+  const counts = new Map<OrchestraSection, number>()
+  venue.musicianDesks.forEach((desk) => counts.set(desk.section, (counts.get(desk.section) ?? 0) + desk.players))
+  venue.musicianRows.forEach((row) => counts.set(row.section, (counts.get(row.section) ?? 0) + row.xs.length))
+  venue.musicianGroups.forEach((group) => group.members.forEach(({ section }) =>
+    counts.set(section, (counts.get(section) ?? 0) + 1),
+  ))
+  return Array.from(counts, ([section, count]) => ({ section, count }))
+}
+
+export const venueFromSearch = (search: string): VenueId =>
+  new URLSearchParams(search).get('venue') === 'crossroads' ? 'crossroads' : 'meydenbauer'
