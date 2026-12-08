@@ -54,50 +54,66 @@ On smaller screens, scroll the diagram horizontally to keep labels readable.
 Switching to Meydenbauer from this tab returns to Stage because no Meydenbauer
 click-track plan is defined.
 
-Crossroads has a **community-room orientation comparison** in the 3D tab.
-It opens in the **walkable photo-projected room**, looking from the window side
-at 15 ft high, near the low point of the ceiling. The field of view automatically
-frames the whole orchestra, including on narrow screens. The **Room view** and **Camera**
+Crossroads has an **Orchestra faces** toggle in Stage, 3D and Click Wiring.
+Choose **Park windows** for the existing layout or **Rear wall** for the reversed
+option. Both use the long direction of the room and keep the orchestra's internal
+spacing, microphones and click wiring together. The choice is saved in browser
+`localStorage` with the room comparison. The Stage view keeps the orchestra upright
+and moves the labeled room walls, exit study bands, power and camera markers
+around it. The Click Wiring power plan and checklist use the selected room placement;
+the internal cable assignments are unchanged.
+
+The 3D tab opens in the **walkable photo-projected room**, looking from the side
+the orchestra faces at 15 ft high. The field of view automatically frames the whole
+orchestra, including on narrow screens. The **Room view** and **Camera**
 menus sit in the top navigation bar beside the venue picker. Choosing **Free view**
 after a camera, or pressing Home, restores the default view. The same menu offers:
 
-- **Rear camera (by glass)**: instead of standing 100+ ft back, the rear tripod
-  stands 1.5 ft inside the park windows on the conductor's center line, with the lens
-  7.5 ft above the floor (the Meydenbauer 3 ft platform plus 4.5 ft tripod). Its focal
-  length is fitted so every orchestra object fills a 16:9 frame (about 24 mm equivalent
-  at the default placement; the Meydenbauer 85 mm would show little more than the conductor).
+- **Rear camera (by glass)** / **Main cam (rear wall)**: the main tripod stands
+  behind the conductor on the center line, 1.5 ft inside the windows in the original
+  layout or 2 ft inside the rear wall in the reversed layout. The lens is 7.5 ft above
+  the floor (the Meydenbauer 3 ft platform plus 4.5 ft tripod). Its focal length is
+  fitted so the orchestra fills a 16:9 frame; the reversed layout needs about 20 mm
+  full-frame equivalent. Check actual framing and tripod clearance on site.
 - **Stage DJI**: the 120 degree DJI and conductor-facing phone pole between the conductor
   and the center winds. On the flat Crossroads floor the DJI tilts 20 degrees down to
-  take in the seated winds. It also appears on the Crossroads stage diagram.
-- **Rear-wall table phone**: a landscape phone on its main (1x) camera, modeled as about
-  26 mm full-frame equivalent like the conductor phone, angled across the orchestra
-  toward the conductor from the actual rear wall, opposite the windows. The phone sits
-  on a small tabletop tripod, 4 ft above the floor, on a 3 by 2 ft table clear of the
-  rear exit alcove. The table also appears on the Stage plan. Seated players are not
-  modeled, so check the phone's sightline and clearances on site.
-- **Kitchen sill phone (brass)**: a landscape phone on its main camera (about 26 mm
-  equivalent) from the upstage end of the kitchen serving opening, level with the
-  winds, panned to center the brass, their stands and the trumpet riser left to right.
-  The small sill clamp is modeled at an estimated 3.9 ft lens height, with its marker
-  on the Stage plan. Confirm the sill support and opening clearance on site.
-  The phone moved 3.5 ft along the sill with the downstage layout shift to retain its brass framing.
-  Phone main lenses vary from roughly 24 to 28 mm equivalent, so both framings are approximate.
+  take in the seated winds. It rotates with the orchestra and retains the same angle.
+- **Rear-wall table phone** / **Rear phone (glass)**: a landscape phone on its
+  main (1x) camera, modeled as about 26 mm full-frame equivalent, angled from behind
+  the orchestra toward the conductor. The 4 ft high phone sits on a 3 by 2 ft table
+  near the rear wall in the original layout or near the windows in the reversed
+  layout. The reversed table is shifted away from the estimated window-exit fin while
+  retaining a similar angle. Check its clearance and the sightline on site.
+- **Kitchen sill phone (brass)** / **Brass cam (tripod)**: a landscape
+  phone on its main camera (about 26 mm equivalent), panned to center the brass,
+  their stands and trumpet riser. In the original layout it uses a small clamp on
+  the kitchen sill. In the reversed layout it needs a separate tripod, proposed about
+  4.5 ft inside the opposite wall at a 3.9 ft lens height. This position is outside
+  the modeled exit bands, but the exits and divider are approximate; confirm safe
+  access, support and sightlines on site. Phone lenses vary, and seated players are
+  not modeled, so the framings are approximate.
 
 All four show a 16:9 frame overlay; dragging or moving leaves the camera view. The movable 3D room remains available from
 **Room view**, and Home restores its default orbit. The fixed 360 and original
 schematic modes, the orientation presets panel, the tripod and overhead shortcuts,
 and the approximate-area tint have been removed, as has the on-screen **Fit study**
 list (`placementWarnings` in `src/CrossroadsRoom.ts` still computes it for the tests). The actual orchestra models and
-relative player spacing are reused without scaling. The saved placement (or the
-default lengthwise placement) is used; it does not change the Stage plan or other venues.
+relative player spacing are reused without scaling. Other venues are unaffected.
 
-The **lengthwise layout is committed** and is the only active arrangement in
-Stage, Click Wiring and room views. The wider candidate is no longer selectable.
-The conductor's back faces the windows. The default placement is 3.5 ft farther
-downstage than the previous rear-wall arrangement, so the trumpet riser stays inside
-the modeled room and clears the rear-exit fin. The same placement is used for the
-Stage outline, room-fixed equipment and 3D view, without changing internal spacing.
-This is geometric clearance in the approximate model, not verified exit access.
+The default lengthwise placement has the conductor's back toward the windows. It is
+3.5 ft farther downstage than the previous rear-wall arrangement, so the trumpet
+riser clears the modeled rear-exit fin. The reversed option rotates the layout
+180 degrees about the room center; the windows are then behind the orchestra.
+In that option a trombone stand reaches the approximate side-exit study band,
+and the piano is close to the serving-counter side. A photo-estimated window-end
+fin projects about 5.5 ft into the room; the crash cymbals sit near
+it in the model. The crash cymbals and bass drum also reach the extended window-exit
+study band. The fin and doorway positions are uncertain by several feet, so they
+may overlap the layout. The reversed layout is kept set back until the wall and
+door approach can be measured.
+Check exit access, counter clearance, camera sightlines and all other clearances
+on site before using either option. These are geometric comparisons, not
+verified access or acoustic designs.
 It keeps the lineup unchanged: the tuba joins the horn line
 directly behind bassoon 2, the horns move one chair toward the center line, the
 trombones and trumpets slide one chair along their 15 degree line (trombone 1 takes
@@ -140,7 +156,8 @@ headphone cords between 4.8 and 8.0 ft for the planned floor routing; the Click
 Wiring view lists the exact cord requirements and cable buckets.
 Direct diagonal cords can be shorter. The conductor's confirmed long cord is excluded.
 The cart size is a photo estimate, not a verified equipment or access clearance.
-Room rotation and translation do not change the Stage diagram.
+Room rotation and translation preserve internal stage spacing while changing the
+room outline, fixed equipment and power routes shown around it.
 
 The nominal 36 by 58 ft room envelope comes from
 [Bellevue's rental dimensions](https://bellevuewa.gov/sites/default/files/media/pdf_document/2022/CCC-Rental-Fees.pdf).
@@ -166,7 +183,7 @@ The 36 by 58 ft envelope is the scale anchor, not an independent measurement.
 
 **Photo-projected room** (approximate) is a 2.5D middle ground. The same
 center panorama is projected from the fitted tripod onto a low-poly proxy: a flat
-floor, the walls on the nominal 36 by 58 ft envelope (with the rear exit alcove), and
+floor, the walls on the nominal 36 by 58 ft envelope (with estimated exit alcoves at both ends), and
 an **estimated butterfly ceiling**. The ceiling is not flat: two planes slope down
 to a valley at the divider track, about 31.5 ft from the rear wall. The estimate is
 about 14.5 ft at the valley, 23.5 ft at the rear wall and 20.4 ft at the window wall,
@@ -207,15 +224,30 @@ exit band sits in front of the recessed door, and `placementWarnings` flags when
 bounding footprint reaches the fin or that approach. A test checks that the modeled
 edges land within 4 pixels of the traced columns in `hwmg4.jpg`.
 
+**Window-end exit fin (photo estimate, several feet of uncertainty).** The center
+panorama also shows a narrow fin between the glazed exit and the park windows.
+Assuming its long side is perpendicular to the window wall, the rear corner's
+bearing intersects the window plane about 10 ft from the serving-side wall.
+Bearings to the front corners then give a fin about 0.7 ft thick, projecting
+roughly 5.5 ft from the glass. The visible door-frame base suggests a wall
+roughly 2.5 ft forward of the glass, with an approximately 3 ft door leaf
+between x = 4.5 and 7.5 ft. That depth is less certain: chairs and shadows
+obscure much of the floor contact. The estimate uses the same 5% floor-range
+correction as the rear alcove. Camera position, image distortion and the nominal
+room scale add uncertainty; none of these dimensions is surveyed.
+`communityRoom.windowAlcove` and `roomOutline` model this rough shape. The
+orange band covers the width of the recess and extends 6 ft from the estimated
+door wall: a 3 ft study approach plus 3 ft for uncertain door position. It is
+not a verified exit clearance and may not cover the full uncertainty.
+
 Fit checks use the rotated orchestra bounding rectangle, not detailed object
 collisions, playing clearances or audience seating. Exit study bands extend 3 ft
-into the room and 2 ft either side of the fitted door leaf. They are conservative
-visual prompts, not code-compliant exit clearances or the full door assemblies.
-The unchanged layout is approximately 39 by 31 ft: end-wall orientations exceed
-the nominal 36-ft width, while across-room options leave little room in front.
-No orientation establishes safe occupancy or acoustic suitability. The controls
-include practical listening tests for kitchen/HVAC noise and reflective surfaces;
-there is no measured acoustic or noise model.
+into the room with margins around the fitted door leaves, except for the extended
+window-exit band above. They are visual prompts, not code-compliant exit
+clearances or the full door assemblies.
+The footprint and available clearances are approximate, especially near the
+serving counter and exits. No orientation establishes safe occupancy or acoustic
+suitability; there is no measured acoustic or noise model.
 
 The **Stage** tab draws the estimated 36 by 58 ft room outline used by the 3D view.
 It does not assert actual stage size, height, risers or access routes.
@@ -272,9 +304,11 @@ of the stool, slightly to the player's left. Its music stand sits ahead and to t
 player's right, and its mic stand sits about 1 ft in front of that space with a
 short boom aimed back at the f-holes.
 Stage-right percussion forms a
-compact L around a standing player who faces the conductor: the bass drum, crash
-cymbals, and suspended cymbal share a diagonal line toward the conductor, and the
-mark tree and triangle sit at 90 degrees on the player's left. The bass drum and
+compact L around a standing player who faces the conductor. The suspended cymbal
+stays at the pivot, with bass drum next and crash cymbals farthest along the
+rearward arm on the player's left. The bass drum's heads point across the arm,
+so the batter head faces the player. The mark tree and triangle extend across the
+front arm, perpendicular to the drums. The bass drum and
 cymbals share Meydenbauer's models. One percussionist is included in the lineup. The Stage
 view's right panel lists the proposed microphones as numbered inputs, with each stereo
 pair taking two inputs, followed by direct inputs; numbering follows the plan order and is not a confirmed patch.
@@ -283,12 +317,24 @@ beside that player's chair, as the last input.
 It appears on the map with the microphones under the "Mics & DI" layer.
 The proposed mic layout includes a conductor stereo pair (the same spaced AKG C414
 pair on an 8 ft stand used for the Meydenbauer overheads), first-desk string spots,
-a bass spot, wind and brass stereo pairs, a horn mic, a mono piano mic on a boom
+a bass spot, two mono wind booms, a brass stereo pair, a horn mic, a mono piano mic on a boom
 from downstage over the open soundboard, a harp mic,
-and stage-right auxiliary-percussion mic aimed at the crash cymbals in the middle
-of the line. The cardioid wind pair uses a 17 cm, 110° ORTF arrangement on a
-20 cm bar, with a 5 ft pole and a short angled boom ending 6 ft above the deck.
-The horn mic is centered behind horn 2. The wind and brass pairs each use a
+and a stage-right auxiliary-percussion spot on a stand in front of the instruments,
+clear of the player's movement area. A 2.1 ft boom reaches back from the 6.5 ft pole
+over the triangle and mark tree, with the mic aimed straight down. The crash cymbals
+remain farther away and off axis, rather than behind the cardioid; the conductor
+pair provides the main pickup for bass drum and crashes. Each wind boom is centered
+between players 1 and 2 of the flutes or oboes, retaining focus on the principals
+and the inner clarinets and bassoons behind them. Each uses a 5 ft pole and a short
+angled boom ending 6 ft above the deck, without a stereo bar.
+A separate cardioid room pair uses 17 cm capsule spacing and a 110° ORTF angle on
+a 20 cm bar, 10 ft behind the main pair on the conductor's center line, at 8 ft high.
+It faces the orchestra and moves with the orientation toggle without changing the
+musicians' room placement. It feeds our own Zoom recorder, so it appears only in
+3D and is left off the 2D mic plan and console input list. Its position and room
+balance require an on-site check.
+The main C414 model remains the existing spaced inward-facing pair, not coincident XY.
+The horn mic is centered behind horn 2. The room and brass pairs each use a
 separate stereo bar. The brass pair is centered on trombone 2, with its straight
 upright stand 6.3 ft in front of the player. It has no boom, and its 20 cm
 spacer bar is parallel to the turned brass row.
@@ -459,7 +505,7 @@ wall. The plate under the chair rail by the grand piano (exit wall, about 17 ft 
 rear wall) is treated as an outlet too; the plate at the divider pillar base may be a data
 jack (`roomOutlets` in `src/CrossroadsRoom.ts`). Confirm every outlet on site. The Click
 Wiring page's **Amp power** plan (`createAmpPowerPlan` in `src/ClickTrackPlan.ts`) maps
-the amps into the room with the 3D view's default placement, and the Stage page's
+the amps into the room with the selected placement, and the Stage page's
 **Amp power** layer (off by default) draws the same outlets, strips and cords over the stage plan:
 
 - Rear-end counter outlet, 25 ft heavy-duty (14 AWG) extension cord, about 23.5 ft required
@@ -745,12 +791,14 @@ capsule positions. An adjacent input patch list labels channels 1-28, including
 the stereo keyboard DIs and speaking mic. Input 3 is reserved outside Barber.
 The map's layer controls independently show or hide musicians and their
 instruments, microphones and DI boxes ("Mics & DI"), cameras (the stage DJI pole and,
-at Crossroads, the glass-wall camera and table and kitchen phones), and, at Crossroads, click wiring and its equipment
+at Crossroads, the main camera and table and brass phones), and, at Crossroads, click wiring and its equipment
 markers. Only musicians and Mics & DI are shown by default; cameras, click wiring and
 amp power are hidden. Stage structures and the audio cart stay visible for context. Layer
 choices last while switching views; the sidebar and 3D view are unaffected.
 Camera markers share a blue symbol and use the same names as the 3D camera menu:
 Stage DJI, Rear camera (by glass), Rear-wall table phone, and Kitchen sill phone (brass).
+In the reversed layout the last three become Main cam (rear wall), Rear phone (glass),
+and Brass cam (tripod), at the same positions as their 3D views.
 At Crossroads, every filter state uses the same nominal 36 by 58 ft room outline,
 including the rear-exit recess, registered to the 3D layout. The old placeholder deck
 rectangle is not drawn. The full room stays in frame and the audience label sits

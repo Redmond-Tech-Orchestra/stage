@@ -296,13 +296,13 @@ export const createClickTrackPlan = (venue: VenueDefinition = crossroadsCompact)
   const bassRow = venue.musicianRows.find(({ section }) => section === 'Basses')
   if (!bassRow) throw new Error('Missing double bass row for the click-track plan.')
   const crossroadsBass = musicianRowSeats(bassRow)[0]
-  const percussionPlayerMark = venue.percussion.find(({ instrument }) => instrument === 'Crash cymbals')
+  const percussionPlayerMark = venue.percussion.find(({ instrument }) => instrument === 'Suspended cymbal')
   const percussionPlayer = percussionPlayerMark?.yaw === undefined
     ? undefined
     : {
         label: 'Percussionist',
-        x: percussionPlayerMark.x + 2.2 * Math.sin(percussionPlayerMark.yaw),
-        z: percussionPlayerMark.z + 2.2 * Math.cos(percussionPlayerMark.yaw),
+        x: percussionPlayerMark.x + 2.2 * Math.sin(percussionPlayerMark.yaw) + 1.7 * Math.cos(percussionPlayerMark.yaw),
+        z: percussionPlayerMark.z + 2.2 * Math.cos(percussionPlayerMark.yaw) - 1.7 * Math.sin(percussionPlayerMark.yaw),
       }
   const clickTrackWireless = [
     { label: 'Bass', x: crossroadsBass.x, z: crossroadsBass.z },

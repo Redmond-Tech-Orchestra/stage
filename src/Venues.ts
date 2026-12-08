@@ -57,8 +57,8 @@ export type VenueDefinition = {
 // centered ahead of the player and slightly to their left, including endpin and bowing room.
 export const doubleBassSpace = { forward: 1.2, right: -0.2, width: 2.4, depth: 1.5 }
 
-// A standing percussionist faces the conductor with the main instruments in a line in front
-// and the small instruments in a perpendicular leg on the player's left.
+// The suspended cymbal pivots the L: small instruments across the front,
+// then bass drum and crash cymbals extending rearward on the player's left.
 const crossroadsConductor = { x: 0, z: -44 }
 const crossroadsPercussionSetup = (player: { x: number; z: number }): VenueDefinition['percussion'] => {
   const yaw = Math.atan2(player.x - crossroadsConductor.x, player.z - crossroadsConductor.z)
@@ -67,11 +67,12 @@ const crossroadsPercussionSetup = (player: { x: number; z: number }): VenueDefin
     z: player.z - Math.cos(yaw) * forward - Math.sin(yaw) * -left,
   })
   return [
-    { instrument: 'Bass drum', ...mark(2.2, -2.2), yaw },
-    { instrument: 'Crash cymbals', ...mark(2.2, 0), yaw },
+    // Heads point across the arm, so the batter head faces the player and the shell faces the spot mic.
+    { instrument: 'Bass drum', ...mark(-0.4, 1.7), yaw },
+    { instrument: 'Crash cymbals', ...mark(-2.8, 1.7), yaw },
     { instrument: 'Suspended cymbal', ...mark(2.2, 1.7), yaw },
-    { instrument: 'Mark tree', ...mark(-0.2, 1.9), yaw: yaw + Math.PI / 2 },
-    { instrument: 'Triangle', ...mark(-2.4, 1.9), yaw: yaw + Math.PI / 2 },
+    { instrument: 'Mark tree', ...mark(2.2, -0.6), yaw },
+    { instrument: 'Triangle', ...mark(2.2, -2.7), yaw },
   ]
 }
 // Turns a grand piano so its tail points at the conductor and the pianist faces them.

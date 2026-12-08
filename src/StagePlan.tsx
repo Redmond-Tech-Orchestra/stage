@@ -5,7 +5,8 @@ import type { VenueDefinition } from './Venues'
 import { createClickTrackPlan, extensionCableLabel, feedCordFeet, listenerCableLabel } from './ClickTrackPlan'
 import { createAmpPowerLayout, planToRoom, roomToPlan } from './AmpPowerLayout'
 import {
-  communityRoom, defaultComparison, kitchenSillCamera, pointBounds, rearCamera, rearWallTableCamera, roomOutlets, roomOutline,
+  brassCameraPosition, cameraLabels, communityRoom, defaultComparison, mainCameraPosition, pointBounds,
+  roomExitBands, roomFacing, roomOutlets, roomOutline, tableCamera, tableCameraPosition, type Placement, type Point2,
 } from './CrossroadsRoom'
 
 const stageCameraName = 'Stage camera facing center winds'
@@ -34,11 +35,12 @@ export type StagePlanLayers = {
   cameras: boolean
 }
 
-export default function StagePlan({ scene, venue, layers, onLayerChange }: {
+export default function StagePlan({ scene, venue, layers, onLayerChange, placement = defaultComparison.placement }: {
   scene: StageScene
   venue: VenueDefinition
   layers: StagePlanLayers
   onLayerChange: (layer: keyof StagePlanLayers, visible: boolean) => void
+  placement?: Placement
 }) {
   const plan = useMemo(() => {
     try {
@@ -53,20 +55,20 @@ export default function StagePlan({ scene, venue, layers, onLayerChange }: {
   )
   const power = useMemo(() => {
     if (venue.id !== 'crossroads') return null
-    const { strips } = createAmpPowerLayout(clickTrackSections)
+    const { strips } = createAmpPowerLayout(clickTrackSections, placement)
     return {
-      outlets: roomOutlets.map((outlet) => ({ ...outlet, ...roomToPlan(outlet) })),
+      outlets: roomOutlets.map((outlet) => ({ ...outlet, ...roomToPlan(outlet, placement) })),
       strips: strips.map((strip) => ({
-        ...strip, at: roomToPlan(strip), from: roomToPlan(strip.outlet),
-        runs: strip.runs.map((run) => ({ ...run, to: roomToPlan(run) })),
+        ...strip, at: roomToPlan(strip, placement), from: roomToPlan(strip.outlet, placement),
+        runs: strip.runs.map((run) => ({ ...run, to: roomToPlan(run, placement) })),
       })),
     }
-  }, [venue, clickTrackSections])
+  }, [venue, clickTrackSections, placement])
   if (plan.error) return <div role="alert">{plan.error}</div>
   const { items } = plan
   const inputs = items.filter((item) => channelLabel(item.name))
     .sort((a, b) => Number(channelLabel(a.name).split('-')[0]) - Number(channelLabel(b.name).split('-')[0]))
-  const microphones = items.filter((item) => item.kind === 'microphone')
+  const microphones = items.filter((item) => item.kind === 'microphone' && !item.separateRecorder)
   const micInputs = microphones.reduce<{ item: typeof microphones[number], channels: string, last: number }[]>((list, item) => {
     const first = (list.at(-1)?.last ?? 0) + 1
     const last = first + (/stereo pair/i.test(item.name) ? 1 : 0)
@@ -77,23 +79,34 @@ export default function StagePlan({ scene, venue, layers, onLayerChange }: {
     .map((item, index) => ({ item, channel: micInputCount + index + 1 }))
   const totalInputCount = micInputCount + directInputs.length
   const clickTrack = venue.id === 'crossroads'
-  const outline = clickTrack ? roomOutline.map(roomToPlan) : null
+  const toPlan = (point: Point2) => roomToPlan(point, placement)
+  const outline = clickTrack ? roomOutline.map(toPlan) : null
   const bounds = outline ? pointBounds(outline) : null
   const viewBox = bounds
     ? `${bounds.minX - 5} ${bounds.minZ - 3} ${bounds.maxX - bounds.minX + 10} ${bounds.maxZ - bounds.minZ + 6}`
     : '-35 -83 73 48'
-  const tableCamera = clickTrack ? roomToPlan(rearWallTableCamera) : null
-  const kitchenCamera = clickTrack ? roomToPlan(kitchenSillCamera) : null
+  const facing = roomFacing(placement)
+  const labels = cameraLabels(facing)
+  const tableMarker = clickTrack ? toPlan(tableCameraPosition(facing)) : null
+  const brassMarker = clickTrack ? toPlan(brassCameraPosition(facing)) : null
   const stageCamera = items.find((item) => item.name === stageCameraName)
   const conductor = items.find((item) => item.name.startsWith('Conductor mannequin'))
-  const glassCamera = clickTrack && conductor ? roomToPlan({
-    x: planToRoom(conductor).x, z: -communityRoom.length + rearCamera.glassSetback,
-  }) : null
+  const mainMarker = clickTrack && conductor
+    ? toPlan(mainCameraPosition(planToRoom(conductor, placement).x, facing)) : null
+  const wallCenter = clickTrack ? toPlan({ x: communityRoom.width / 2, z: -communityRoom.length / 2 }) : { x: 0, z: 0 }
+  const walls = clickTrack ? [
+    { id: 'windows', label: 'PARK WINDOWS', color: '#277ca8',
+      start: toPlan({ x: communityRoom.window.start, z: -communityRoom.length }),
+      end: toPlan({ x: communityRoom.window.end, z: -communityRoom.length }) },
+    { id: 'rear', label: 'REAR WALL', color: '#526559',
+      start: toPlan({ x: communityRoom.rearAlcove.finEnd, z: 0 }),
+      end: toPlan({ x: communityRoom.width, z: 0 }) },
+  ] : []
   const cameras = [
-    ...(stageCamera ? [{ id: 'stage', label: 'Stage DJI', at: stageCamera }] : []),
-    ...(glassCamera ? [{ id: 'rear', label: 'Rear camera (by glass)', at: glassCamera }] : []),
-    ...(tableCamera ? [{ id: 'table', label: 'Rear-wall table phone', at: tableCamera }] : []),
-    ...(kitchenCamera ? [{ id: 'kitchen', label: 'Kitchen sill phone (brass)', at: kitchenCamera }] : []),
+    ...(stageCamera ? [{ id: 'stage', label: labels.stage, at: stageCamera }] : []),
+    ...(mainMarker ? [{ id: 'rear', label: labels.main, at: mainMarker }] : []),
+    ...(tableMarker ? [{ id: 'table', label: labels.table, at: tableMarker }] : []),
+    ...(brassMarker ? [{ id: 'kitchen', label: labels.brass, at: brassMarker }] : []),
   ]
   const source = venue.audioHub ?? { x: 0, z: -44 }
   const channelCount = inputs.reduce((total, item) => {
@@ -139,6 +152,30 @@ export default function StagePlan({ scene, venue, layers, onLayerChange }: {
               <title>Community room walls</title>
             </polygon>
           ) : <path d={venue.planOutline} fill="#eef1eb" stroke="#526559" strokeWidth=".15" />}
+          {clickTrack && roomExitBands.map((band) => {
+            const corners = [
+              { x: band.x - band.width / 2, z: band.z - band.depth / 2 },
+              { x: band.x + band.width / 2, z: band.z - band.depth / 2 },
+              { x: band.x + band.width / 2, z: band.z + band.depth / 2 },
+              { x: band.x - band.width / 2, z: band.z + band.depth / 2 },
+            ].map(toPlan)
+            return <polygon key={band.id} data-exit-band={band.id}
+              points={corners.map(({ x, z }) => `${x},${z}`).join(' ')} fill="#e9a551" opacity=".35">
+              <title>{band.id === 'window'
+                ? 'Window exit study band includes an uncertainty allowance; confirm access on site'
+                : 'Approximate exit study band: confirm access on site'}</title>
+            </polygon>
+          })}
+          {walls.map(({ id, label, color, start, end }) => {
+            const mid = { x: (start.x + end.x) / 2, z: (start.z + end.z) / 2 }
+            const distance = Math.hypot(wallCenter.x - mid.x, wallCenter.z - mid.z)
+            return <g key={id} data-room-wall={id}>
+              <line x1={start.x} y1={start.z} x2={end.x} y2={end.z} stroke={color} strokeWidth=".35" />
+              <text x={mid.x + (wallCenter.x - mid.x) / distance}
+                y={mid.z + (wallCenter.z - mid.z) / distance}
+                textAnchor="middle" fontSize=".7" fontWeight="700" fill={color}>{label}</text>
+            </g>
+          })}
           {clickTrack && layers.clickWiring && (
             <g className="click-track-routes" data-stage-layer="click-wiring" aria-label="Proposed click-track cable runs">
               {clickTrackSections.map((section) => (
@@ -211,9 +248,9 @@ export default function StagePlan({ scene, venue, layers, onLayerChange }: {
             <g key={id} data-stage-layer="cameras" data-camera={id}>
               <title>{label}</title>
               <g transform={`translate(${at.x} ${at.z})`}>
-                {id === 'table' && <rect x={-rearWallTableCamera.width / 2} y={-rearWallTableCamera.depth / 2}
-                  width={rearWallTableCamera.width} height={rearWallTableCamera.depth} rx=".12"
-                  transform={`rotate(${defaultComparison.placement.yaw})`}
+                {id === 'table' && <rect x={-tableCamera.width / 2} y={-tableCamera.depth / 2}
+                  width={tableCamera.width} height={tableCamera.depth} rx=".12"
+                  transform={`rotate(${placement.yaw})`}
                   fill="#d4ddd5" stroke="#607365" strokeWidth=".1" />}
                 <path d="M-.62 .38L0 -.6L.62 .38Z" fill="#eaf4f8" stroke="#286c8d" strokeWidth=".12" />
                 <circle cy=".08" r=".2" fill="#286c8d" />
@@ -235,7 +272,7 @@ export default function StagePlan({ scene, venue, layers, onLayerChange }: {
               <path d="M-.7 0H.7" stroke="#233b2b" strokeWidth=".15" />
             </g>
           ))}
-          {layers.microphones && items.filter((item) => item.kind === 'microphone').map((item, index) => (
+          {layers.microphones && microphones.map((item, index) => (
             <g key={index} className="stage-plan-mic" data-stage-layer="microphones">
               <title>{item.name}</title>
               {item.capsules.map((capsule, capsuleIndex) => (

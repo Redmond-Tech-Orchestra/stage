@@ -3,11 +3,11 @@ import { createPortal } from 'react-dom'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { aimCamera, computeFlightMovement, flightNavigationKeys, lookDragThreshold } from './FlightNavigation'
-import { createRoomOrchestra, disposeObject } from './Venue3D'
+import { createRoomOrchestra, disposeObject, roomOrchestraBounds } from './Venue3D'
 import {
-  cameraViewportFov, ceilingHeightAt, communityRoom, panoramas, rearCamera, rearCameraFrame,
-  rearWallTableCamera, rearWallTableFrame, kitchenSillCamera, kitchenSillCameraFrame, isBrassObject,
-  roomCeiling, roomOutline, roomToOpticalMatrix, videoAspect, windowOverview,
+  brassCamera, brassCameraFrame, cameraLabels, cameraViewportFov, ceilingHeightAt, communityRoom,
+  isBrassObject, mainCamera, mainCameraFrame, panoramas, tableCamera, tableCameraFrame,
+  roomCeiling, roomExitBands, roomFacing, roomOutline, roomOverview, roomToOpticalMatrix, videoAspect,
   type Point2, type RoomComparison, type RoomView,
 } from './CrossroadsRoom'
 
@@ -73,6 +73,12 @@ const addRoomMarkers = (scene: THREE.Scene) => {
   face(alcove.finEnd, 0, alcove.finEnd, -alcove.finDepth, 9, 0x9b4a3c)
   face(0, -alcove.doorWall, alcove.doorWidth, -alcove.doorWall, 7.3, 0xb25b20)
   label('Rear exit alcove: photo estimate', 3, -alcove.finDepth - 2, '#8b4416')
+  const windowAlcove = communityRoom.windowAlcove
+  const glassZ = -communityRoom.length
+  face(windowAlcove.finEnd, glassZ, windowAlcove.finEnd, glassZ + windowAlcove.finDepth, 9, 0x9b4a3c)
+  face(windowAlcove.doorStart, glassZ + windowAlcove.doorWall,
+    windowAlcove.doorEnd, glassZ + windowAlcove.doorWall, 7.3, 0xb25b20)
+  label('Window exit: photo estimate', windowAlcove.finStart / 2, glassZ + windowAlcove.finDepth + 2, '#8b4416')
   addExitBands(scene)
   communityRoom.doors.forEach((door, index) => {
     face(36, -door.start, 36, -door.end, door.height, 0xb25b20)
@@ -90,10 +96,7 @@ const addExitBands = (scene: THREE.Scene) => {
     mesh.position.set(x, 0.04, z)
     scene.add(mesh)
   }
-  communityRoom.doors.forEach((door) => band(3, door.end - door.start + 4, 34.5, -(door.start + door.end) / 2))
-  // Rear exit: 3 ft in front of the door wall, out to the fin.
-  const alcove = communityRoom.rearAlcove
-  band(alcove.finStart, 3, alcove.finStart / 2, -alcove.doorWall - 1.5)
+  roomExitBands.forEach(({ width, depth, x, z }) => band(width, depth, x, z))
 }
 
 const projectionVertex = /* glsl */ `
@@ -213,14 +216,14 @@ type ViewController = { update: (value: RoomComparison) => void; select: (choice
 const stageCameraName = 'Stage camera facing center winds'
 
 // Same tripod and body as the Meydenbauer rear tech camera, without the tech platform.
-const createRearCameraRig = () => {
+const createMainCameraRig = () => {
   const rig = new THREE.Group()
   rig.name = 'Rear tech camera'
   const material = new THREE.MeshStandardMaterial({ color: 0x58645d, roughness: 0.8 })
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 1.2), material)
-  body.position.set(0, rearCamera.height, -0.6)
+  body.position.set(0, mainCamera.height, -0.6)
   rig.add(body)
-  const top = new THREE.Vector3(0, rearCamera.height - 0.3, -0.6)
+  const top = new THREE.Vector3(0, mainCamera.height - 0.3, -0.6)
   ;[0, 2 * Math.PI / 3, 4 * Math.PI / 3].forEach((angle) => {
     const foot = new THREE.Vector3(Math.cos(angle) * 1.4, 0, -0.6 + Math.sin(angle) * 1.4)
     const direction = top.clone().sub(foot)
@@ -232,11 +235,10 @@ const createRearCameraRig = () => {
   return rig
 }
 
-const createRearWallTableRig = () => {
-  const { x, z, width, depth, tableHeight, lensHeight } = rearWallTableCamera
+const createTableCameraRig = () => {
+  const { width, depth, tableHeight, lensHeight } = tableCamera
   const rig = new THREE.Group()
-  rig.name = 'Rear-wall phone table'
-  rig.position.set(x, 0, z)
+  rig.name = 'Rear phone table'
   const tabletop = new THREE.MeshStandardMaterial({ color: 0x987954, roughness: 0.8 })
   const hardware = new THREE.MeshStandardMaterial({ color: 0x29302f, metalness: 0.4, roughness: 0.5 })
   const top = new THREE.Mesh(new THREE.BoxGeometry(width, 0.1, depth), tabletop)
@@ -257,7 +259,7 @@ const createRearWallTableRig = () => {
     rig.add(leg)
   }
   const camera = new THREE.Group()
-  camera.name = 'Rear-wall table phone'
+  camera.name = 'Rear table phone'
   camera.position.y = lensHeight
   camera.add(...createLandscapePhone(hardware))
   rig.add(camera)
@@ -278,25 +280,35 @@ const createLandscapePhone = (hardware: THREE.Material) => {
   return [body, lens, clamp]
 }
 
-const createKitchenSillCameraRig = () => {
+const createBrassCameraRig = () => {
   const rig = new THREE.Group()
-  rig.name = 'Kitchen sill phone mount'
-  rig.position.set(kitchenSillCamera.x, 0, kitchenSillCamera.z)
+  rig.name = 'Brass phone mount'
   const hardware = new THREE.MeshStandardMaterial({ color: 0x29302f, metalness: 0.4, roughness: 0.5 })
+  const sillMount = new THREE.Group()
   const sillPad = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.42), new THREE.MeshStandardMaterial({
     color: 0x987954, roughness: 0.8,
   }))
-  sillPad.position.set(-0.2, kitchenSillCamera.sillHeight, 0)
-  rig.add(sillPad)
+  sillPad.position.set(-0.2, brassCamera.sillHeight, 0)
+  sillMount.add(sillPad)
   const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.6, 0.06), hardware)
-  bracket.position.set(0, kitchenSillCamera.sillHeight + 0.3, 0)
-  rig.add(bracket)
+  bracket.position.set(0, brassCamera.sillHeight + 0.3, 0)
+  sillMount.add(bracket)
+  const tripod = new THREE.Group()
+  const tripodTop = new THREE.Vector3(0, brassCamera.lensHeight - 0.15, 0)
+  for (const angle of [0, 2 * Math.PI / 3, 4 * Math.PI / 3]) {
+    const foot = new THREE.Vector3(Math.cos(angle) * brassCamera.tripodRadius, 0, Math.sin(angle) * brassCamera.tripodRadius)
+    const direction = tripodTop.clone().sub(foot)
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, direction.length(), 8), hardware)
+    leg.position.copy(tripodTop).add(foot).multiplyScalar(0.5)
+    leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize())
+    tripod.add(leg)
+  }
   const camera = new THREE.Group()
-  camera.name = 'Kitchen sill phone facing brass'
-  camera.position.y = kitchenSillCamera.lensHeight
+  camera.name = 'Phone facing brass'
+  camera.position.y = brassCamera.lensHeight
   camera.add(...createLandscapePhone(hardware))
-  rig.add(camera)
-  return { rig, camera }
+  rig.add(sillMount, tripod, camera)
+  return { rig, camera, sillMount, tripod }
 }
 
 export default function CrossroadsRoom3D({ comparison, setComparison, storageError, controlsHost }: {
@@ -361,7 +373,7 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
     scene.add(light)
     const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 700)
     const orchestra = createRoomOrchestra(layout)
-    const bounds = new THREE.Box3().setFromObject(orchestra)
+    const bounds = roomOrchestraBounds(orchestra)
     const center = bounds.getCenter(new THREE.Vector3())
     const size = bounds.getSize(new THREE.Vector3())
     orchestra.position.x -= center.x
@@ -374,20 +386,22 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
     placed.add(orchestra)
     scene.add(placed)
     const conductor = orchestra.children.find((child) => child.name.startsWith('Conductor mannequin'))
-    const rearRig = createRearCameraRig()
-    scene.add(rearRig)
-    const tableRig = createRearWallTableRig()
+    const mainRig = createMainCameraRig()
+    scene.add(mainRig)
+    const tableRig = createTableCameraRig()
     scene.add(tableRig.rig)
-    const kitchenRig = createKitchenSillCameraRig()
-    scene.add(kitchenRig.rig)
-    let rearFrame: ReturnType<typeof rearCameraFrame> | null = null
-    let tableFrame: ReturnType<typeof rearWallTableFrame> | null = null
-    let kitchenFrame: ReturnType<typeof kitchenSillCameraFrame> | null = null
-    let rearError = ''
-    const placeRearCamera = () => {
+    const brassRig = createBrassCameraRig()
+    scene.add(brassRig.rig)
+    let mainFrame: ReturnType<typeof mainCameraFrame> | null = null
+    let tableFrame: ReturnType<typeof tableCameraFrame> | null = null
+    let brassFrame: ReturnType<typeof brassCameraFrame> | null = null
+    let mainError = ''
+    const placeCameras = (value: RoomComparison) => {
+      const facing = roomFacing(value.placement)
       placed.updateMatrixWorld(true)
       if (conductor) {
-        tableFrame = rearWallTableFrame(conductor.getWorldPosition(new THREE.Vector3()))
+        tableFrame = tableCameraFrame(conductor.getWorldPosition(new THREE.Vector3()), facing)
+        tableRig.rig.position.set(tableFrame.position.x, 0, tableFrame.position.z)
         const direction = new THREE.Vector3(
           tableFrame.target.x - tableFrame.position.x,
           tableFrame.target.y - tableFrame.position.y,
@@ -399,27 +413,32 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
       }
       const brass = orchestra.children.filter((child) => isBrassObject(child.name))
       if (brass.length) {
-        kitchenFrame = kitchenSillCameraFrame(brass.map((child) => new THREE.Box3().setFromObject(child)))
+        brassFrame = brassCameraFrame(brass.map((child) => new THREE.Box3().setFromObject(child)), facing)
+        brassRig.rig.position.set(brassFrame.position.x, 0, brassFrame.position.z)
+        brassRig.sillMount.visible = facing !== 'rear'
+        brassRig.tripod.visible = facing === 'rear'
         const direction = new THREE.Vector3(
-          kitchenFrame.target.x - kitchenFrame.position.x,
-          kitchenFrame.target.y - kitchenFrame.position.y,
-          kitchenFrame.target.z - kitchenFrame.position.z,
+          brassFrame.target.x - brassFrame.position.x,
+          brassFrame.target.y - brassFrame.position.y,
+          brassFrame.target.z - brassFrame.position.z,
         ).normalize()
-        kitchenRig.camera.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), direction)
+        brassRig.camera.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), direction)
       } else {
-        kitchenFrame = null
+        brassFrame = null
       }
       try {
         const lensX = conductor ? conductor.getWorldPosition(new THREE.Vector3()).x : placed.position.x
-        const boxes = orchestra.children.map((child) => new THREE.Box3().setFromObject(child)).filter((box) => !box.isEmpty())
-        rearFrame = rearCameraFrame(boxes, lensX)
-        rearError = ''
-        rearRig.position.set(rearFrame.position.x, 0, rearFrame.position.z)
-        rearRig.lookAt(rearFrame.target.x, 0, rearFrame.target.z)
+        const boxes = orchestra.children.filter((child) => child.userData.roomAmbience !== true)
+          .map((child) => new THREE.Box3().setFromObject(child)).filter((box) => !box.isEmpty())
+        mainFrame = mainCameraFrame(boxes, lensX, facing)
+        mainError = ''
+        mainRig.position.set(mainFrame.position.x, 0, mainFrame.position.z)
+        mainRig.lookAt(mainFrame.target.x, 0, mainFrame.target.z)
       } catch (error) {
-        rearFrame = null
-        rearError = error instanceof Error ? error.message : 'Could not frame the orchestra from the rear camera.'
+        mainFrame = null
+        mainError = error instanceof Error ? error.message : 'Could not frame the orchestra from the main camera.'
       }
+      mainRig.visible = mainFrame !== null
     }
     const materials = new Map<THREE.Material, { opacity: number; transparent: boolean }>()
     orchestra.traverse((part) => {
@@ -441,7 +460,7 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
           material.needsUpdate = true
         }
       })
-      placeRearCamera()
+      placeCameras(value)
     }
     update(current.current)
     let orbit: OrbitControls | null = null
@@ -516,7 +535,9 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
       if (!orbit) return false
       placed.updateMatrixWorld(true)
       try {
-        const frame = windowOverview(new THREE.Box3().setFromObject(placed), camera.aspect)
+        const facing = roomFacing(current.current.placement)
+        const frame = roomOverview(roomOrchestraBounds(orchestra), camera.aspect,
+          facing === 'custom' ? 'windows' : facing)
         camera.position.set(frame.position.x, frame.position.y, frame.position.z)
         camera.fov = frame.fov
         camera.updateProjectionMatrix()
@@ -524,8 +545,8 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
         orbit.update()
         return true
       } catch (error) {
-        console.error('Could not frame the orchestra from the windows.', error)
-        setRenderError(error instanceof Error ? error.message : 'Could not frame the orchestra from the windows.')
+        console.error('Could not frame the orchestra from the room overview.', error)
+        setRenderError(error instanceof Error ? error.message : 'Could not frame the orchestra from the room overview.')
         return false
       }
     }
@@ -555,18 +576,18 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
           if (!resetProjectedView()) return
         } else recenter()
       } else if (choice === 'rear') {
-        if (!rearFrame) {
-          setRenderError(rearError || 'Could not frame the orchestra from the rear camera.')
+        if (!mainFrame) {
+          setRenderError(mainError || 'Could not frame the orchestra from the main camera.')
           return
         }
         lookThrough(
-          new THREE.Vector3(rearFrame.position.x, rearFrame.position.y, rearFrame.position.z),
-          new THREE.Vector3(rearFrame.target.x, rearFrame.target.y, rearFrame.target.z),
-          { choice, focalLength: rearFrame.focalLength, horizontalFov: null },
+          new THREE.Vector3(mainFrame.position.x, mainFrame.position.y, mainFrame.position.z),
+          new THREE.Vector3(mainFrame.target.x, mainFrame.target.y, mainFrame.target.z),
+          { choice, focalLength: mainFrame.focalLength, horizontalFov: null },
         )
       } else if (choice === 'table') {
         if (!tableFrame) {
-          setRenderError('The rear-wall table phone cannot find the conductor.')
+          setRenderError('The table phone cannot find the conductor.')
           return
         }
         lookThrough(
@@ -575,14 +596,14 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
           { choice, focalLength: tableFrame.focalLength, horizontalFov: null },
         )
       } else if (choice === 'kitchen') {
-        if (!kitchenFrame) {
-          setRenderError('The kitchen-sill phone cannot find the brass section.')
+        if (!brassFrame) {
+          setRenderError('The brass phone cannot find the brass section.')
           return
         }
         lookThrough(
-          new THREE.Vector3(kitchenFrame.position.x, kitchenFrame.position.y, kitchenFrame.position.z),
-          new THREE.Vector3(kitchenFrame.target.x, kitchenFrame.target.y, kitchenFrame.target.z),
-          { choice, focalLength: kitchenFrame.focalLength, horizontalFov: null },
+          new THREE.Vector3(brassFrame.position.x, brassFrame.position.y, brassFrame.position.z),
+          new THREE.Vector3(brassFrame.target.x, brassFrame.target.y, brassFrame.target.z),
+          { choice, focalLength: brassFrame.focalLength, horizontalFov: null },
         )
       } else {
         let model: THREE.Object3D | undefined
@@ -605,6 +626,7 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
         })
       }
       activeChoice = choice
+      setRenderError('')
       setCameraChoice(choice)
       setLens(activeLens)
     }
@@ -620,11 +642,19 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
     }
     orbit?.addEventListener('start', startFreeNavigation)
     select('free')
+    let lastPlacement = current.current.placement
     controller.current = {
       update: (value) => {
+        const moved = value.placement.x !== lastPlacement.x || value.placement.z !== lastPlacement.z
+          || value.placement.yaw !== lastPlacement.yaw
+        lastPlacement = value.placement
         update(value)
-        if (activeChoice === 'table') select('table')
-        if (activeChoice === 'kitchen') select('kitchen')
+        if (activeChoice === 'rear' && !mainFrame) {
+          select('free')
+          setRenderError(mainError || 'Could not frame the orchestra from the main camera.')
+        } else if (activeChoice && (activeChoice !== 'free' || moved)) {
+          select(activeChoice)
+        }
       },
       select,
     }
@@ -765,6 +795,8 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
     }
   }, [view, retry, layout])
 
+  const facing = roomFacing(comparison.placement)
+  const labels = cameraLabels(facing)
   const toolbar = <div className="room-toolbar">
       <label className="scene-selector" title="36 x 58 ft nominal. Not surveyed.">Room view
         <select value={view} onChange={(event) => chooseView(event.target.value as RoomView)}>
@@ -781,10 +813,10 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
           }
         }}>
           <option value="free">Free view</option>
-          <option value="rear">Rear camera (by glass)</option>
-          <option value="stage">Stage DJI</option>
-          <option value="table">Rear-wall table phone</option>
-          <option value="kitchen">Kitchen sill phone (brass)</option>
+          <option value="rear">{labels.main}</option>
+          <option value="stage">{labels.stage}</option>
+          <option value="table">{labels.table}</option>
+          <option value="kitchen">{labels.brass}</option>
         </select>
       </label>
     </div>
@@ -796,17 +828,21 @@ export default function CrossroadsRoom3D({ comparison, setComparison, storageErr
       <div className="room-canvas" ref={mount}>
         {lens && <div className="venue-camera-overlay" aria-label={`Approximate 16:9 framing, ${lens.horizontalFov ? `${lens.horizontalFov} degrees horizontal` : isPhone ? `phone main camera, about ${lens.focalLength}mm full-frame equivalent` : `${lens.focalLength}mm full-frame-equivalent lens`}`}>
           <div className="venue-camera-frame" style={{ width: frameSize.width, height: frameSize.height }}>
-            <span>{lens.choice === 'rear' ? 'Rear camera' : lens.choice === 'stage' ? 'Stage DJI'
-              : lens.choice === 'table' ? 'Rear-wall table phone' : 'Kitchen sill phone'} · 16:9 ·
+            <span>{lens.choice === 'rear' ? labels.main : lens.choice === 'stage' ? labels.stage
+              : lens.choice === 'table' ? labels.table : labels.brass} · 16:9 ·
               {lens.horizontalFov ? `${lens.horizontalFov}° horizontal ultra-wide`
                 : isPhone ? `phone main camera (~${lens.focalLength}mm equiv.)` : `${lens.focalLength}mm equivalent`} · approximate</span>
           </div>
         </div>}
         {((lens && lens.choice !== 'stage') || (!lens && !isProjected) || storageError) && <div className="room-caption">
-          {lens?.choice === 'rear' ? <>Rear camera: a tall tripod {rearCamera.glassSetback} ft inside the park windows on the conductor's center line, lens {rearCamera.height} ft up. The lens is widened to {lens.focalLength} mm equivalent to frame the whole orchestra. Drag or move to leave the camera view.</>
+          {lens?.choice === 'rear' ? <>{facing === 'rear'
+              ? `Main camera: a tall tripod ${mainCamera.rearWallSetback} ft inside the rear wall`
+              : `Rear camera: a tall tripod ${mainCamera.glassSetback} ft inside the park windows`} on the conductor's center line, lens {mainCamera.height} ft up. The lens is widened to {lens.focalLength} mm equivalent to frame the whole orchestra. Drag or move to leave the camera view.</>
             : lens?.choice === 'stage' ? null
-            : lens?.choice === 'table' ? <>Rear-wall table phone: the phone's main (1x) camera, roughly {lens.focalLength} mm full-frame equivalent, looking across the orchestra toward the conductor. The phone sits {rearWallTableCamera.lensHeight} ft above the floor on a tabletop tripod. Seated players may block the view; check the sightline on site. Drag or move to leave the camera view.</>
-            : lens?.choice === 'kitchen' ? <>Kitchen sill phone: the phone's main (1x) camera, roughly {lens.focalLength} mm full-frame equivalent, from the serving-window sill toward the brass. The phone sits {kitchenSillCamera.lensHeight} ft above the floor in a small sill clamp. Confirm the opening, support and sightline on site. Drag or move to leave the camera view.</>
+            : lens?.choice === 'table' ? <>{labels.table}: the phone's main (1x) camera, roughly {lens.focalLength} mm full-frame equivalent, looking across the orchestra toward the conductor. The phone sits {tableCamera.lensHeight} ft above the floor on a tabletop tripod. Seated players may block the view; check the sightline and exit clearance on site. Drag or move to leave the camera view.</>
+            : lens?.choice === 'kitchen' ? <>{labels.brass}: the phone's main (1x) camera, roughly {lens.focalLength} mm full-frame equivalent, aimed toward the brass. {facing === 'rear'
+              ? `A proposed tripod holds it ${brassCamera.lensHeight} ft above the floor, outside the modeled exit bands. Verify exit access and its position on site.`
+              : `A small sill clamp holds it ${brassCamera.lensHeight} ft above the floor. Confirm the opening and support on site.`} Check the sightline on site. Drag or move to leave the camera view.</>
             : isProjected ? null
             : 'Orbit / right-drag to pan / scroll to zoom. Schematic feature markers, not reconstructed walls or ceiling.'}
           {storageError && <p role="alert">{storageError}</p>}

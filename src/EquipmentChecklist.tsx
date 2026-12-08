@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { createAmpPowerLayout } from './AmpPowerLayout'
+import type { Placement } from './CrossroadsRoom'
 import {
   clickTrackInventory,
   clickTrackSourceFeeds,
@@ -50,11 +51,8 @@ const loadChecklist = (key: string, groups: ChecklistGroup[]): ChecklistState =>
   }
 }
 
-const checklistGroups = (plan: Plan): ChecklistGroup[] => {
-  const { clickTrackSections: sections, clickTrackTotals: totals,
-    clickTrackTransmitterFeed: transmitter, clickTrackExtensionBuckets: buckets } = plan
-  const { strips } = createAmpPowerLayout(sections)
-  const powerRuns = strips.flatMap((strip) => [
+const powerRunsFor = (strips: ReturnType<typeof createAmpPowerLayout>['strips']) =>
+  strips.flatMap((strip) => [
     {
       legacyId: `power-feed-${strip.id}`,
       length: strip.feed.fits ? feedCordFeet : Math.ceil(strip.feed.reachFeet),
@@ -68,6 +66,13 @@ const checklistGroups = (plan: Plan): ChecklistGroup[] => {
       detail: `${run.label}${run.optional ? ' (optional)' : ''}: ${run.reachFeet} ft needed beyond the device power lead${run.optional ? '; include a compatible camera USB charger and cable' : ''}`,
     })),
   ])
+
+const checklistGroups = (plan: Plan, placement?: Placement): ChecklistGroup[] => {
+  const { clickTrackSections: sections, clickTrackTotals: totals,
+    clickTrackTransmitterFeed: transmitter, clickTrackExtensionBuckets: buckets } = plan
+  const { strips } = createAmpPowerLayout(sections, placement)
+  const powerRuns = powerRunsFor(strips)
+  const defaultRuns = powerRunsFor(createAmpPowerLayout(sections).strips)
   const powerLengths = [...new Set(powerRuns.map(({ length }) => length))]
     .sort((a, b) => b - a)
   const powerItems: ChecklistItem[] = powerLengths.map((length) => {
@@ -75,12 +80,17 @@ const checklistGroups = (plan: Plan): ChecklistGroup[] => {
     const hasOptional = runs.some(({ optional }) => optional)
     const hasRequired = runs.some(({ optional }) => !optional)
     const mixed = hasOptional && hasRequired
+    const defaultGroup = defaultRuns.filter((run) => run.length === length)
+    const sameQuantity = defaultGroup.length === runs.length
+      && defaultGroup.some(({ optional }) => optional) === hasOptional
+      && defaultGroup.some(({ optional }) => !optional) === hasRequired
+    const baseId = `power-cord-${length}${mixed ? '-all' : hasOptional ? '-optional' : ''}`
     return {
-      id: `power-cord-${length}${mixed ? '-all' : hasOptional ? '-optional' : ''}`,
+      id: sameQuantity ? baseId : `${baseId}-qty-${runs.length}`,
       label: `${hasOptional && !hasRequired ? 'Optional: ' : ''}${runs.length} x ${length} ft${runs.some(({ feed }) => feed) ? ' heavy-duty 14 AWG' : ''} power extension${runs.length === 1 ? '' : 's'}`,
       detail: `${runs.map(({ detail }) => detail).join('. ')}.${runs.some(({ feed }) => feed) ? ' A strip with its own long cord is an alternative; confirm venue rules.' : ''}`,
-      legacyIds: runs.map(({ legacyId }) => legacyId),
-      ...(mixed ? { previousGroupIds: [`power-cord-${length}`, `power-cord-${length}-optional`] } : {}),
+      ...(sameQuantity ? { legacyIds: runs.map(({ legacyId }) => legacyId) } : {}),
+      ...(mixed && sameQuantity ? { previousGroupIds: [`power-cord-${length}`, `power-cord-${length}-optional`] } : {}),
     }
   })
   return [
@@ -160,8 +170,8 @@ const checklistGroups = (plan: Plan): ChecklistGroup[] => {
   ]
 }
 
-export default function EquipmentChecklist({ plan, venueId }: { plan: Plan; venueId: string }) {
-  const groups = useMemo(() => checklistGroups(plan), [plan])
+export default function EquipmentChecklist({ plan, venueId, placement }: { plan: Plan; venueId: string; placement?: Placement }) {
+  const groups = useMemo(() => checklistGroups(plan, placement), [plan, placement])
   const storageKey = `equipment-checklist:v1:${venueId}`
   const [state, setState] = useState(() => loadChecklist(storageKey, groups))
   const items = groups.flatMap(({ items }) => items)

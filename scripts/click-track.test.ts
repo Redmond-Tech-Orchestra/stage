@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 import * as defaultPlan from '../src/ClickTrackPlan.ts'
 import { ampPowerCordFeet, clickTrackInventory, createAmpPowerPlan, createClickTrackPlan, feedCordFeet } from '../src/ClickTrackPlan.ts'
-import { roomOutlets } from '../src/CrossroadsRoom.ts'
+import { defaultComparison, placementForFacing, roomOutlets } from '../src/CrossroadsRoom.ts'
 import { crossroadsCompact, musicianGroupSeats, musicianRowSeats, venues } from '../src/Venues.ts'
 
 // The original lengthwise layout, kept as a comparison baseline for the committed compact layout.
@@ -108,6 +108,24 @@ test('the subway map shows assigned extensions and headphone-only stops without 
       assert.ok(item.includes(`1 x 1/4 in cable, at least ${section.cableEstimateFeet} ft`))
       assert.ok(!/\b(?:TRS|TS)\b/.test(item))
     }
+
+    const reverse = renderToStaticMarkup(createElement(ClickWiring, {
+      venue: crossroadsCompact, placement: placementForFacing(defaultComparison.placement, 'rear'),
+    }))
+    const reverseStart = reverse.indexOf('<svg class="click-wiring-map"')
+    assert.equal(reverse.slice(reverseStart, reverse.indexOf('</svg>', reverseStart)), map,
+      'turning the whole orchestra must not change its internal cable assignments')
+    assert.ok(reverse.includes('counter outlet, window end: about 24.8 ft of'))
+    assert.ok(reverse.includes('Counter outlet, window end to Winds and brass strip: 24.8 ft planned run'))
+    assert.ok(reverse.includes('2 x 25 ft heavy-duty 14 AWG power extensions'))
+    assert.ok(reverse.includes('3 x 10 ft power extensions'))
+    const custom = renderToStaticMarkup(createElement(ClickWiring, {
+      venue: crossroadsCompact, placement: { x: 4, z: -10, yaw: 180 },
+    }))
+    assert.ok(custom.includes('data-checklist-item="power-cord-25-qty-1"'))
+    assert.ok(custom.includes('data-checklist-item="power-cord-10-all-qty-2"'))
+    assert.ok(!custom.includes('data-checklist-item="power-cord-25"'),
+      'a checked smaller quantity must not mark the default larger quantity complete')
   } finally {
     await server.close()
   }

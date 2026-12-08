@@ -7,11 +7,26 @@ import { createServer } from 'vite'
 import { crossroadsCompact, venues, venueFromSearch, musicianGroupSeats, musicianLineup, musicianRowSeats, stringDeskChairPositions } from '../src/Venues.ts'
 import { createClickTrackPlan } from '../src/ClickTrackPlan.ts'
 import {
-  cameraViewportFov, ceilingHeightAt, communityRoom, comparisonStorageKey, defaultComparison, isRoomComparison, loadRoomComparison, panoramaDirection, panoramas, panoramaUV,
-  placePoint, placementWarnings, rearCamera, rearCameraFrame, rearWallTableCamera, rearWallTableFrame,
-  kitchenSillCamera, kitchenSillCameraFrame, isBrassObject,
-  roomOutline, roomToOpticalMatrix, videoAspect, windowOverview,
+  brassCamera, brassCameraFrame, brassCameraPosition, cameraLabels, cameraViewportFov, ceilingHeightAt,
+  communityRoom, comparisonStorageKey, defaultComparison, isBrassObject, isRoomComparison, loadRoomComparison,
+  mainCamera, mainCameraFrame, mainCameraPosition, panoramaDirection, panoramas, panoramaUV,
+  placePoint, placementForFacing, placementWarnings, tableCamera, tableCameraFrame, tableCameraPosition,
+  roomExitBands, roomFacing, roomOutline, roomOverview, roomToOpticalMatrix, videoAspect,
 } from '../src/CrossroadsRoom.ts'
+
+const overlapsExitBand = ({ minX, maxX, minZ, maxZ }: { minX: number; maxX: number; minZ: number; maxZ: number }) =>
+  roomExitBands.some(({ x, z, width, depth }) =>
+    minX < x + width / 2 && maxX > x - width / 2 && minZ < z + depth / 2 && maxZ > z - depth / 2)
+
+const sightlineBlocker = (orchestra: THREE.Object3D, origin: THREE.Vector3, point: THREE.Vector3, subject: THREE.Object3D) => {
+  const direction = point.clone().sub(origin)
+  const ray = new THREE.Raycaster(origin, direction.clone().normalize(), 0, direction.length() - 0.05)
+  return ray.intersectObjects(orchestra.children, true).find(({ object }) => {
+    let parent = object
+    while (parent.parent && parent.parent !== orchestra) parent = parent.parent
+    return parent !== subject
+  })
+}
 
 test('room camera selector starts in free view without a duplicate overview', async () => {
   const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
@@ -29,6 +44,11 @@ test('room camera selector starts in free view without a duplicate overview', as
       for (const choice of ['rear', 'stage', 'table', 'kitchen']) {
         assert.ok(selector.includes(`value="${choice}"`), `${choice} camera should remain available`)
       }
+      const reversed = renderToStaticMarkup(createElement(CrossroadsRoom3D, {
+        comparison: { ...defaultComparison, view, placement: placementForFacing(defaultComparison.placement, 'rear') },
+        setComparison: () => {}, storageError: '',
+      }))
+      for (const label of Object.values(cameraLabels('rear'))) assert.ok(reversed.includes(`>${label}</option>`))
     }
   } finally {
     await server.close()
@@ -40,12 +60,12 @@ test('stage layers independently filter the drawing while retaining venue contex
   try {
     const { default: StagePlan } =
       await server.ssrLoadModule('/src/StagePlan.tsx') as typeof import('../src/StagePlan.tsx')
-    const { roomToPlan } =
+    const { planToRoom, roomToPlan } =
       await server.ssrLoadModule('/src/AmpPowerLayout.ts') as typeof import('../src/AmpPowerLayout.ts')
     const allLayersVisible = { musicians: true, microphones: true, clickWiring: true, power: true, cameras: true }
-    const render = (overrides: Partial<typeof allLayersVisible>, venue = crossroadsCompact) =>
+    const render = (overrides: Partial<typeof allLayersVisible>, venue = crossroadsCompact, placement = defaultComparison.placement) =>
       renderToStaticMarkup(createElement(StagePlan, {
-        scene: 'barber', venue, layers: { ...allLayersVisible, ...overrides }, onLayerChange: () => {},
+        scene: 'barber', venue, placement, layers: { ...allLayersVisible, ...overrides }, onLayerChange: () => {},
       }))
     const drawing = (markup: string) => {
       const start = markup.indexOf('<svg id="stage-plan-drawing"')
@@ -57,7 +77,7 @@ test('stage layers independently filter the drawing while retaining venue contex
     const all = drawing(render({}))
     const boundary = (markup: string) => markup.match(/<polygon data-room-outline="crossroads"[^>]*>/)?.[0]
     const viewport = (markup: string) => markup.match(/viewBox="([^"]+)"/)?.[1]
-    const expectedOutline = roomOutline.map(roomToPlan).map(({ x, z }) => `${x},${z}`).join(' ')
+    const expectedOutline = roomOutline.map((point) => roomToPlan(point)).map(({ x, z }) => `${x},${z}`).join(' ')
     assert.ok(boundary(all)?.includes(`points="${expectedOutline}"`),
       'the stage plan should use the same room outline and placement as the 3D view')
     assert.ok(!all.includes(`d="${crossroadsCompact.planOutline}"`), 'the placeholder deck should not be drawn')
@@ -71,7 +91,7 @@ test('stage layers independently filter the drawing while retaining venue contex
       assert.equal((filtered.match(/<title>Community room walls<\/title>/g) ?? []).length, 1)
     }
     const [left, top, width, height] = viewport(all)!.split(' ').map(Number)
-    for (const { x, z } of roomOutline.map(roomToPlan)) {
+    for (const { x, z } of roomOutline.map((point) => roomToPlan(point))) {
       assert.ok(x > left && x < left + width && z > top && z < top + height,
         'the complete room outline should fit inside the viewport')
     }
@@ -81,8 +101,8 @@ test('stage layers independently filter the drawing while retaining venue contex
     assert.ok(all.includes('<title>Grand piano</title>'))
     assert.ok(all.includes('<title>Concert harp</title>'))
     assert.ok(all.includes('<title>First violins</title>'))
-    const cameraLabels = ['Stage DJI', 'Rear camera (by glass)', 'Rear-wall table phone', 'Kitchen sill phone (brass)']
-    for (const label of cameraLabels) {
+    const defaultCameraLabels = ['Stage DJI', 'Rear camera (by glass)', 'Rear-wall table phone', 'Kitchen sill phone (brass)']
+    for (const label of defaultCameraLabels) {
       assert.ok(all.includes(`<title>${label}</title>`), `${label} should have a named marker`)
       assert.ok(all.includes(`fill="#174e68">${label}</text>`), `${label} should have a visible matching label`)
     }
@@ -99,7 +119,7 @@ test('stage layers independently filter the drawing while retaining venue contex
     assert.ok(!withoutMusicians.includes('<title>First violins</title>'))
     assert.ok(withoutMusicians.includes('<title>Audio hub:'))
     assert.ok(withoutMusicians.includes('<title>Trumpets riser</title>'))
-    for (const label of cameraLabels) assert.ok(withoutMusicians.includes(`<title>${label}</title>`))
+    for (const label of defaultCameraLabels) assert.ok(withoutMusicians.includes(`<title>${label}</title>`))
     assert.ok(withoutMusicians.includes('data-stage-layer="microphones"'))
     assert.ok(withoutMusicians.includes('data-stage-layer="click-wiring"'))
 
@@ -108,6 +128,12 @@ test('stage layers independently filter the drawing while retaining venue contex
     assert.ok(!withoutMicrophones.includes('Electric violin (first violin 2)'))
     assert.ok(all.includes('<title>Electric violin (first violin 2) direct input box</title>'))
     const inputList = render({})
+    assert.ok(!inputList.includes('Room ORTF stereo pair behind main pair'),
+      'the room pair records separately and should stay off the 2D mic plan')
+    assert.ok(inputList.includes('Winds between Flutes 1 and 2 (Wf)'))
+    assert.ok(inputList.includes('Winds between Oboes 1 and 2 (Wo)'))
+    assert.ok(!inputList.includes('Wind stereo pair (W)'))
+    assert.ok(inputList.includes('Inputs <span>16</span>'), 'the room pair should not take console inputs')
     assert.match(inputList, /<strong>(\d+)<\/strong><span>Electric violin \(first violin 2\) \(DI\)<\/span>/)
     const diChannel = Number(/<strong>(\d+)<\/strong><span>Electric violin/.exec(inputList)![1])
     assert.ok(inputList.includes(`Inputs <span>${diChannel}</span>`), 'the DI should take the last input')
@@ -127,7 +153,7 @@ test('stage layers independently filter the drawing while retaining venue contex
     assert.ok(!withoutCameras.includes('data-stage-layer="cameras"'))
     assert.ok(!withoutCameras.includes('Rear-wall table phone'))
     assert.ok(!withoutCameras.includes('Kitchen sill phone'))
-    for (const label of cameraLabels) assert.ok(!withoutCameras.includes(`<title>${label}</title>`))
+    for (const label of defaultCameraLabels) assert.ok(!withoutCameras.includes(`<title>${label}</title>`))
     assert.ok(withoutCameras.includes('data-stage-layer="musicians"'))
     assert.ok(withoutCameras.includes('<title>Audio hub:'))
     // The visible counter outlet lands on the serving-counter side of the stage plan, beside the audio cart.
@@ -135,6 +161,41 @@ test('stage layers independently filter the drawing while retaining venue contex
     // Both strips independently use the rear counter duplex after the downstage shift.
     assert.ok(all.includes('data-power-strip="hub"') && all.includes('data-power-strip="floor"'))
     assert.ok(all.includes('<title>Counter outlet, rear end to the winds and brass strip: 25 ft'))
+
+    const reversed = placementForFacing(defaultComparison.placement, 'rear')
+    const reverseDrawing = drawing(render({}, crossroadsCompact, reversed))
+    const reverseOutline = roomOutline.map((point) => roomToPlan(point, reversed))
+      .map(({ x, z }) => `${x},${z}`).join(' ')
+    assert.ok(boundary(reverseDrawing)?.includes(`points="${reverseOutline}"`))
+    assert.notEqual(boundary(reverseDrawing), boundary(all))
+    for (const map of [all, reverseDrawing]) {
+      assert.ok(map.includes('data-room-wall="windows"') && map.includes('PARK WINDOWS'))
+      assert.ok(map.includes('data-room-wall="rear"') && map.includes('REAR WALL'))
+      assert.ok(map.includes('data-exit-band="side-1"') && map.includes('data-exit-band="rear"')
+        && map.includes('data-exit-band="window"'))
+      assert.ok(map.includes('Window exit study band includes an uncertainty allowance'))
+    }
+    const windows = { x: 18, z: -communityRoom.length }
+    assert.ok(roomToPlan(windows).z > -44, 'windows should be in front of the conductor initially')
+    assert.ok(roomToPlan(windows, reversed).z < -44, 'windows should be behind the orchestra when reversed')
+    const reverseOutlet = roomToPlan({ x: 0, z: -38.3 }, reversed)
+    assert.ok(reverseDrawing.includes(`data-outlet="counter-window" transform="translate(${reverseOutlet.x} ${reverseOutlet.z})"`))
+    assert.ok(reverseDrawing.includes('<title>Counter outlet, window end to the winds and brass strip: 25 ft'))
+    const conductor = (await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx'))
+      .createStagePlan('barber', crossroadsCompact).find(({ name }) => name.startsWith('Conductor mannequin'))
+    assert.ok(conductor)
+    const reverseLabels = cameraLabels('rear')
+    const expectedCameras = [
+      ['rear', reverseLabels.main, mainCameraPosition(planToRoom(conductor, reversed).x, 'rear')],
+      ['table', reverseLabels.table, tableCameraPosition('rear')],
+      ['kitchen', reverseLabels.brass, brassCameraPosition('rear')],
+    ] as const
+    for (const [id, label, position] of expectedCameras) {
+      const { x, z } = roomToPlan(position, reversed)
+      assert.ok(reverseDrawing.includes(
+        `data-camera="${id}"><title>${label}</title><g transform="translate(${x} ${z})"`),
+      `${label} marker must match its 3D camera position`)
+    }
 
     const meydenbauer = render({ musicians: false, microphones: false }, venues.meydenbauer)
     const bareStage = drawing(meydenbauer)
@@ -153,6 +214,29 @@ test('stage layers independently filter the drawing while retaining venue contex
   } finally {
     await server.close()
   }
+})
+
+test('switching facing rotates the placement through the room center and preserves the lineup', () => {
+  const forward = defaultComparison.placement
+  const reverse = placementForFacing(forward, 'rear')
+  assert.equal(roomFacing(forward), 'windows')
+  assert.equal(roomFacing(reverse), 'rear')
+  assert.deepEqual(placementForFacing(reverse, 'windows'), forward)
+  assert.equal(placementForFacing(reverse, 'rear'), reverse)
+  for (const point of [{ x: 0, z: 10 }, { x: 8, z: -12 }, { x: -9, z: 4 }]) {
+    const first = placePoint(point, forward)
+    const second = placePoint(point, reverse)
+    assert.ok(Math.abs(first.x + second.x - communityRoom.width) < 1e-10)
+    assert.ok(Math.abs(first.z + second.z + communityRoom.length) < 1e-10)
+  }
+  assert.ok(placePoint({ x: 0, z: 10 }, forward).z < forward.z)
+  assert.ok(placePoint({ x: 0, z: 10 }, reverse).z > reverse.z)
+  const custom = { x: 19, z: -27, yaw: 90 }
+  assert.equal(roomFacing(custom), 'custom')
+  assert.deepEqual(placementForFacing(custom, 'rear'), reverse)
+  assert.deepEqual(loadRoomComparison({
+    getItem: (key) => key === comparisonStorageKey ? JSON.stringify({ ...defaultComparison, placement: reverse }) : null,
+  }).comparison.placement, reverse)
 })
 
 test('room rotations preserve spacing and report the unchanged layout exceeding the short wall', () => {
@@ -258,6 +342,33 @@ test('rear exit alcove edges register in the center photo and trigger an exit-ap
   assert.ok(!placementWarnings(compact, { x: 18, z: -29, yaw: 180 }).warnings.some(alcoveWarning))
 })
 
+test('window exit fin follows photo bearings and its uncertain approach is included in fit checks', () => {
+  const pose = panoramas.photo1
+  const { windowAlcove: w, length } = communityRoom
+  const edges = [
+    [w.finStart, -length + w.finDepth, 1738],
+    [w.finEnd, -length + w.finDepth, 1756],
+    [w.finEnd, -length, 1809],
+  ]
+  for (const [x, z, column] of edges) {
+    assert.ok(roomOutline.some((p) => p.x === x && p.z === z))
+    for (const y of [1, 5, 9]) {
+      const { u } = panoramaUV({ x: x - pose.x, y: y - pose.y, z: z - pose.z }, pose)
+      assert.ok(Math.abs(u * 4096 - column) < 4, `window fin edge should align with column ${column}`)
+    }
+  }
+  const band = roomExitBands.find((item) => item.id === 'window')
+  assert.ok(band)
+  assert.ok(band.x - band.width / 2 <= w.doorStart && band.x + band.width / 2 >= w.doorEnd)
+  assert.ok(band.z + band.depth / 2 >= -length + w.doorWall + 6,
+    'the study band includes the approach and the door-position allowance')
+  const warningsFor = (points: { x: number; z: number }[]) =>
+    placementWarnings(points, { x: 0, z: 0, yaw: 0 }).warnings.some((warning) => warning.includes('window-end'))
+  assert.ok(warningsFor([{ x: 4, z: -51 }, { x: 8, z: -50 }]), 'the extended approach should warn')
+  assert.ok(warningsFor([{ x: 9.5, z: -55 }, { x: 10.1, z: -53 }]), 'the fin itself should warn')
+  assert.ok(!warningsFor([{ x: 15, z: -48 }, { x: 20, z: -40 }]))
+})
+
 test('saved comparisons reject corrupt or out-of-range placement and accept all supported views', () => {
   for (const view of ['projected', 'model']) {
     assert.ok(isRoomComparison({ ...defaultComparison, view }))
@@ -310,7 +421,7 @@ test('legacy room settings migrate to the committed layout and projected overvie
 test('room orchestra matches the stage plan and clears the rear-exit fin at the committed placement', async () => {
   const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
   try {
-    const { createStagePlan, createRoomOrchestra, disposeObject } =
+    const { createStagePlan, createRoomOrchestra, disposeObject, roomOrchestraBounds } =
       await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
     const { planToRoom } =
       await server.ssrLoadModule('/src/AmpPowerLayout.ts') as typeof import('../src/AmpPowerLayout.ts')
@@ -334,20 +445,25 @@ test('room orchestra matches the stage plan and clears the rear-exit fin at the 
         assert.deepEqual(item.scale.toArray(), [1, 1, 1])
       })
       assert.deepEqual(createStagePlan('barber', crossroadsCompact), plan)
-      const center = new THREE.Box3().setFromObject(orchestra).getCenter(new THREE.Vector3())
+      const center = roomOrchestraBounds(orchestra).getCenter(new THREE.Vector3())
       orchestra.position.x -= center.x
       orchestra.position.z -= center.z
       const placed = new THREE.Group()
+      placed.add(orchestra)
+      for (const placement of [defaultComparison.placement, placementForFacing(defaultComparison.placement, 'rear')]) {
+        placed.position.set(placement.x, 0, placement.z)
+        placed.rotation.y = placement.yaw * Math.PI / 180
+        placed.updateMatrixWorld(true)
+        items.forEach((item, index) => {
+          const expected = planToRoom(plan[index], placement)
+          const actual = item.getWorldPosition(new THREE.Vector3())
+          assert.ok(Math.hypot(expected.x - actual.x, expected.z - actual.z) < 1e-9,
+            `${item.name} should have the same room position in 2D and 3D`)
+        })
+      }
       placed.position.set(defaultComparison.placement.x, 0, defaultComparison.placement.z)
       placed.rotation.y = defaultComparison.placement.yaw * Math.PI / 180
-      placed.add(orchestra)
       placed.updateMatrixWorld(true)
-      items.forEach((item, index) => {
-        const expected = planToRoom(plan[index])
-        const actual = item.getWorldPosition(new THREE.Vector3())
-        assert.ok(Math.hypot(expected.x - actual.x, expected.z - actual.z) < 1e-9,
-          `${item.name} should have the same room position in 2D and 3D`)
-      })
       const riser = orchestra.getObjectByName('Trumpets riser')
       assert.ok(riser)
       const bounds = new THREE.Box3().setFromObject(riser)
@@ -355,6 +471,27 @@ test('room orchestra matches the stage plan and clears the rear-exit fin at the 
         'the entire trumpet riser should clear the modeled rear-exit fin by at least 3 inches')
       assert.ok(bounds.min.x > 0 && bounds.max.x < communityRoom.width
         && bounds.min.z > -communityRoom.length, 'the trumpet riser should stay inside the room')
+
+      const reverse = placementForFacing(defaultComparison.placement, 'rear')
+      placed.position.set(reverse.x, 0, reverse.z)
+      placed.rotation.y = reverse.yaw * Math.PI / 180
+      placed.updateMatrixWorld(true)
+      const w = communityRoom.windowAlcove
+      const windowBand = roomExitBands.find((band) => band.id === 'window')
+      assert.ok(windowBand)
+      for (const name of ['Crash cymbals on stand', 'Yamaha 7000 concert bass drum']) {
+        const instrument = orchestra.getObjectByName(name)
+        assert.ok(instrument)
+        const box = new THREE.Box3().setFromObject(instrument)
+        assert.ok(box.min.x < windowBand.x + windowBand.width / 2 && box.max.x > windowBand.x - windowBand.width / 2
+          && box.min.z < windowBand.z + windowBand.depth / 2 && box.max.z > windowBand.z - windowBand.depth / 2,
+        `${name} should be flagged in the extended window-exit study band`)
+        if (name === 'Crash cymbals on stand') {
+          const dx = Math.max(w.finStart - box.max.x, box.min.x - w.finEnd, 0)
+          const dz = Math.max(-communityRoom.length - box.max.z, box.min.z - (-communityRoom.length + w.finDepth), 0)
+          assert.ok(Math.hypot(dx, dz) < 2, 'crash cymbals should be identified as close to the estimated fin')
+        }
+      }
     } finally {
       disposeObject(orchestra)
     }
@@ -363,37 +500,53 @@ test('room orchestra matches the stage plan and clears the rear-exit fin at the 
   }
 })
 
-test('window overview frames the entire committed orchestra from near the ceiling', async () => {
+test('room overview frames the entire orchestra from its facing side in both orientations', async () => {
   const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
   try {
-    const { createRoomOrchestra, disposeObject } =
+    const { createRoomOrchestra, disposeObject, roomOrchestraBounds } =
       await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
     const orchestra = createRoomOrchestra()
     try {
-      const bounds = new THREE.Box3().setFromObject(orchestra)
+      const bounds = roomOrchestraBounds(orchestra)
       const center = bounds.getCenter(new THREE.Vector3())
       orchestra.position.x -= center.x
       orchestra.position.z -= center.z
       const placed = new THREE.Group()
-      placed.position.set(defaultComparison.placement.x, 0, defaultComparison.placement.z)
-      placed.rotation.y = defaultComparison.placement.yaw * Math.PI / 180
       placed.add(orchestra)
-      const worldBounds = new THREE.Box3().setFromObject(placed)
-      for (const aspect of [0.45, 1, 1.8, 2.6]) {
-        const frame = windowOverview(worldBounds, aspect)
-        const camera = new THREE.PerspectiveCamera(frame.fov, aspect, 0.05, 700)
-        camera.position.set(frame.position.x, frame.position.y, frame.position.z)
-        camera.lookAt(frame.target.x, frame.target.y, frame.target.z)
-        camera.updateMatrixWorld(true)
-        assert.ok(camera.position.z < -54)
-        assert.equal(camera.position.y, 15)
-        for (const x of [worldBounds.min.x, worldBounds.max.x]) {
-          for (const y of [worldBounds.min.y, worldBounds.max.y]) {
-            for (const z of [worldBounds.min.z, worldBounds.max.z]) {
-              const screen = new THREE.Vector3(x, y, z).project(camera)
-              assert.ok(Math.abs(screen.x) <= 0.9 && Math.abs(screen.y) <= 0.9,
-                `whole orchestra must fit at aspect ${aspect}: ${screen.toArray()}`)
-              assert.ok(screen.z > -1 && screen.z < 1)
+      for (const facing of ['windows', 'rear'] as const) {
+        const placement = placementForFacing(defaultComparison.placement, facing)
+        placed.position.set(placement.x, 0, placement.z)
+        placed.rotation.y = placement.yaw * Math.PI / 180
+        placed.updateMatrixWorld(true)
+        const worldBounds = roomOrchestraBounds(orchestra)
+        const roomMic = orchestra.children.find((child) => child.userData.roomAmbience === true)
+        assert.ok(roomMic)
+        const originalZ = roomMic.position.z
+        const overview = roomOverview(worldBounds, videoAspect, facing)
+        assert.ok(roomOverview(new THREE.Box3().setFromObject(placed), videoAspect, facing).fov > overview.fov + 20,
+          'including the nearby room mic would make the overview excessively wide')
+        roomMic.position.z += 2
+        placed.updateMatrixWorld(true)
+        assert.deepEqual(roomOverview(roomOrchestraBounds(orchestra), videoAspect, facing), overview,
+          'the room mic should not change the overview framing')
+        roomMic.position.z = originalZ
+        placed.updateMatrixWorld(true)
+        for (const aspect of [0.45, 1, 1.8, 2.6]) {
+          const frame = roomOverview(worldBounds, aspect, facing)
+          const camera = new THREE.PerspectiveCamera(frame.fov, aspect, 0.05, 700)
+          camera.position.set(frame.position.x, frame.position.y, frame.position.z)
+          camera.lookAt(frame.target.x, frame.target.y, frame.target.z)
+          camera.updateMatrixWorld(true)
+          assert.ok(facing === 'windows' ? camera.position.z < -54 : camera.position.z > -4)
+          assert.equal(camera.position.y, 15)
+          for (const x of [worldBounds.min.x, worldBounds.max.x]) {
+            for (const y of [worldBounds.min.y, worldBounds.max.y]) {
+              for (const z of [worldBounds.min.z, worldBounds.max.z]) {
+                const screen = new THREE.Vector3(x, y, z).project(camera)
+                assert.ok(Math.abs(screen.x) <= 0.9 && Math.abs(screen.y) <= 0.9,
+                  `whole orchestra must fit at aspect ${aspect}: ${screen.toArray()}`)
+                assert.ok(screen.z > -1 && screen.z < 1)
+              }
             }
           }
         }
@@ -406,21 +559,18 @@ test('window overview frames the entire committed orchestra from near the ceilin
   }
 })
 
-test('rear camera by the glass and stage DJI both frame the Crossroads orchestra', async () => {
+test('main and woodwind cameras keep their subjects in both facings', async () => {
   const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
   try {
-    const { createRoomOrchestra, disposeObject } =
+    const { createRoomOrchestra, disposeObject, roomOrchestraBounds } =
       await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
     const orchestra = createRoomOrchestra()
     try {
-      const center = new THREE.Box3().setFromObject(orchestra).getCenter(new THREE.Vector3())
+      const center = roomOrchestraBounds(orchestra).getCenter(new THREE.Vector3())
       orchestra.position.x -= center.x
       orchestra.position.z -= center.z
       const placed = new THREE.Group()
-      placed.position.set(defaultComparison.placement.x, 0, defaultComparison.placement.z)
-      placed.rotation.y = defaultComparison.placement.yaw * Math.PI / 180
       placed.add(orchestra)
-      placed.updateMatrixWorld(true)
       const named = (name: string) => {
         let found: THREE.Object3D | undefined
         orchestra.traverse((object) => { if (object.name.startsWith(name) && object.userData.cameraView === true) found = object })
@@ -429,110 +579,58 @@ test('rear camera by the glass and stage DJI both frame the Crossroads orchestra
       const dji = named('Stage camera facing center winds')
       const conductor = orchestra.children.find(({ name }) => name.startsWith('Conductor mannequin'))
       assert.ok(dji && named('Phone camera facing conductor') && conductor, 'Crossroads should carry the Meydenbauer DJI/phone rig')
-      const djiPosition = dji.getWorldPosition(new THREE.Vector3())
-      const conductorPosition = conductor.getWorldPosition(new THREE.Vector3())
-      assert.ok(Math.abs(djiPosition.y - 6) < 0.01, 'DJI lens should sit 6 ft above the room floor')
-      // Default placement faces the conductor's back to the windows, so the winds are toward the rear wall.
-      assert.ok(djiPosition.z > conductorPosition.z + 5, 'DJI should stand between the conductor and the winds')
-      const djiForward = new THREE.Vector3(0, 0, -1).applyQuaternion(dji.getWorldQuaternion(new THREE.Quaternion()))
-      assert.ok(djiForward.y < -0.3, 'DJI should tilt down toward the seated winds on the flat floor')
-      const djiCamera = new THREE.PerspectiveCamera(
-        cameraViewportFov(dji.userData.focalLength, videoAspect), videoAspect, 0.05, 700)
-      djiCamera.position.copy(djiPosition)
-      djiCamera.lookAt(djiPosition.clone().add(djiForward))
-      djiCamera.updateMatrixWorld(true)
-      for (const winds of orchestra.children.filter(({ name }) => /^(Flutes|Oboes|Clarinets|Bassoons)$/.test(name))) {
-        const seat = new THREE.Box3().setFromObject(winds).getCenter(new THREE.Vector3())
-        const point = seat.clone().project(djiCamera)
-        assert.ok(Math.abs(point.y) < 1 && point.z < 1, `${winds.name} should sit within the DJI frame height`)
-        // The 120 degree lens covers the center winds; the outer flute is too far off axis at 4 ft.
-        if (Math.abs(seat.x - djiPosition.x) < 6) assert.ok(Math.abs(point.x) < 1, `${winds.name} should be in the DJI frame`)
-      }
-
-      const boxes = orchestra.children.map((child) => new THREE.Box3().setFromObject(child)).filter((box) => !box.isEmpty())
-      const frame = rearCameraFrame(boxes, conductorPosition.x)
-      assert.equal(frame.position.z, -communityRoom.length + rearCamera.glassSetback)
-      assert.equal(frame.position.y, rearCamera.height)
-      assert.ok(frame.position.x > communityRoom.window.start && frame.position.x < communityRoom.window.end,
-        'rear camera should stand in front of the park glass')
-      assert.ok(frame.focalLength >= 14 && frame.focalLength <= 85)
-      const camera = new THREE.PerspectiveCamera(cameraViewportFov(frame.focalLength, videoAspect), videoAspect, 0.05, 700)
-      camera.position.set(frame.position.x, frame.position.y, frame.position.z)
-      camera.lookAt(frame.target.x, frame.target.y, frame.target.z)
-      camera.updateMatrixWorld(true)
-      let edge = 0
-      for (const box of boxes) for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) {
-        for (const z of [box.min.z, box.max.z]) {
-          const screen = new THREE.Vector3(x, y, z).project(camera)
-          edge = Math.max(edge, Math.abs(screen.x), Math.abs(screen.y))
+      let originalWinds: THREE.Vector3[] = []
+      for (const facing of ['windows', 'rear'] as const) {
+        const placement = placementForFacing(defaultComparison.placement, facing)
+        placed.position.set(placement.x, 0, placement.z)
+        placed.rotation.y = placement.yaw * Math.PI / 180
+        placed.updateMatrixWorld(true)
+        const djiPosition = dji.getWorldPosition(new THREE.Vector3())
+        const conductorPosition = conductor.getWorldPosition(new THREE.Vector3())
+        assert.ok(Math.abs(djiPosition.y - 6) < 0.01, 'DJI lens should sit 6 ft above the room floor')
+        const audienceSide = facing === 'windows' ? -1 : 1
+        assert.ok(audienceSide * (conductorPosition.z - djiPosition.z) > 5,
+          'DJI should stand between the conductor and the winds')
+        const djiForward = new THREE.Vector3(0, 0, -1).applyQuaternion(dji.getWorldQuaternion(new THREE.Quaternion()))
+        assert.ok(djiForward.y < -0.3, 'DJI should tilt down toward the seated winds on the flat floor')
+        const djiCamera = new THREE.PerspectiveCamera(
+          cameraViewportFov(dji.userData.focalLength, videoAspect), videoAspect, 0.05, 700)
+        djiCamera.position.copy(djiPosition)
+        djiCamera.lookAt(djiPosition.clone().add(djiForward))
+        djiCamera.updateMatrixWorld(true)
+        const projectedWinds: THREE.Vector3[] = []
+        for (const winds of orchestra.children.filter(({ name }) => /^(Flutes|Oboes|Clarinets|Bassoons)$/.test(name))) {
+          const seat = new THREE.Box3().setFromObject(winds).getCenter(new THREE.Vector3())
+          const point = seat.clone().project(djiCamera)
+          projectedWinds.push(point)
+          assert.ok(Math.abs(point.y) < 1 && point.z < 1, `${winds.name} should sit within the DJI frame height`)
+          // The 120 degree lens covers the center winds; the outer flute is too far off axis at 4 ft.
+          if (Math.abs(seat.x - djiPosition.x) < 6) assert.ok(Math.abs(point.x) < 1, `${winds.name} should be in the DJI frame`)
         }
-      }
-      assert.ok(edge <= 1 && edge > 0.75, `every object should fit the 16:9 frame snugly, edge ${edge}`)
-    } finally {
-      disposeObject(orchestra)
-    }
-  } finally {
-    await server.close()
-  }
-})
+        if (facing === 'windows') originalWinds = projectedWinds
+        else projectedWinds.forEach((point, index) =>
+          assert.ok(point.distanceTo(originalWinds[index]) < 1e-10, 'the woodwind shot should rotate with the orchestra'))
 
-test('rear-wall tabletop camera clears the layout and frames the conductor', async () => {
-  const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
-  try {
-    const { createRoomOrchestra, disposeObject } =
-      await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
-    const orchestra = createRoomOrchestra()
-    try {
-      const center = new THREE.Box3().setFromObject(orchestra).getCenter(new THREE.Vector3())
-      orchestra.position.x -= center.x
-      orchestra.position.z -= center.z
-      const placed = new THREE.Group()
-      placed.position.set(defaultComparison.placement.x, 0, defaultComparison.placement.z)
-      placed.rotation.y = defaultComparison.placement.yaw * Math.PI / 180
-      placed.add(orchestra)
-      placed.updateMatrixWorld(true)
-
-      const table = rearWallTableCamera
-      const tableBounds = {
-        minX: table.x - table.width / 2, maxX: table.x + table.width / 2,
-        minZ: table.z - table.depth / 2, maxZ: table.z + table.depth / 2,
-      }
-      assert.ok(tableBounds.maxZ < 0 && tableBounds.minZ > -communityRoom.length)
-      assert.ok(tableBounds.minX > communityRoom.rearAlcove.finEnd + 3,
-        'the camera table must stay clear of the rear exit alcove')
-      for (const child of orchestra.children) {
-        const bounds = new THREE.Box3().setFromObject(child)
-        if (bounds.isEmpty()) continue
-        const gapX = Math.max(0, tableBounds.minX - bounds.max.x, bounds.min.x - tableBounds.maxX)
-        const gapZ = Math.max(0, tableBounds.minZ - bounds.max.z, bounds.min.z - tableBounds.maxZ)
-        assert.ok(Math.hypot(gapX, gapZ) >= 1, `${child.name} should clear the camera table by at least 1 ft`)
-      }
-
-      const conductor = orchestra.children.find(({ name }) => name.startsWith('Conductor mannequin'))
-      assert.ok(conductor)
-      const conductorPosition = conductor.getWorldPosition(new THREE.Vector3())
-      const frame = rearWallTableFrame(conductorPosition)
-      assert.ok(frame.position.z > conductorPosition.z, 'the camera should look from the rear wall toward the windows')
-      const movedFrame = rearWallTableFrame(conductorPosition.clone().add(new THREE.Vector3(2, 0, -3)))
-      assert.deepEqual(movedFrame.position, frame.position, 'the table stays at the wall when the orchestra moves')
-      assert.equal(movedFrame.target.x, frame.target.x + 2)
-      assert.equal(movedFrame.target.z, frame.target.z - 3)
-
-      const bounds = new THREE.Box3().setFromObject(conductor)
-      for (const aspect of [0.6, videoAspect, 2.4]) {
-        const camera = new THREE.PerspectiveCamera(cameraViewportFov(frame.focalLength, aspect), aspect, 0.05, 700)
+        const boxes = orchestra.children.filter((child) => child.userData.roomAmbience !== true)
+          .map((child) => new THREE.Box3().setFromObject(child)).filter((box) => !box.isEmpty())
+        const frame = mainCameraFrame(boxes, conductorPosition.x, facing)
+        assert.deepEqual(frame.position, mainCameraPosition(conductorPosition.x, facing))
+        assert.equal(frame.position.y, mainCamera.height)
+        assert.ok(audienceSide * (frame.position.z - conductorPosition.z) > 0,
+          'the main camera must stand behind the conductor, not behind the orchestra')
+        assert.ok(frame.focalLength >= 14 && frame.focalLength <= 85)
+        const camera = new THREE.PerspectiveCamera(cameraViewportFov(frame.focalLength, videoAspect), videoAspect, 0.05, 700)
         camera.position.set(frame.position.x, frame.position.y, frame.position.z)
         camera.lookAt(frame.target.x, frame.target.y, frame.target.z)
         camera.updateMatrixWorld(true)
-        const frameHeight = Math.min(1, aspect / videoAspect)
-        const frameWidth = frameHeight * videoAspect / aspect
-        for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) {
-          for (const z of [bounds.min.z, bounds.max.z]) {
-            const point = new THREE.Vector3(x, y, z).project(camera)
-            assert.ok(Math.abs(point.x) < frameWidth && Math.abs(point.y) < frameHeight && point.z < 1,
-              `the conductor should fit the video frame at aspect ${aspect}`)
+        let edge = 0
+        for (const box of boxes) for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) {
+          for (const z of [box.min.z, box.max.z]) {
+            const screen = new THREE.Vector3(x, y, z).project(camera)
+            edge = Math.max(edge, Math.abs(screen.x), Math.abs(screen.y))
           }
         }
+        assert.ok(edge <= 1 && edge > 0.75, `every object should fit the 16:9 frame snugly, edge ${edge}`)
       }
     } finally {
       disposeObject(orchestra)
@@ -542,68 +640,174 @@ test('rear-wall tabletop camera clears the layout and frames the conductor', asy
   }
 })
 
-test('kitchen sill phone sits at the serving opening and frames the brass', async () => {
+test('rear tabletop camera clears the layout and keeps its conductor angle in both facings', async () => {
   const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
   try {
-    const { createRoomOrchestra, disposeObject } =
+    const { createRoomOrchestra, disposeObject, roomOrchestraBounds } =
       await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
     const orchestra = createRoomOrchestra()
     try {
-      const center = new THREE.Box3().setFromObject(orchestra).getCenter(new THREE.Vector3())
+      const center = roomOrchestraBounds(orchestra).getCenter(new THREE.Vector3())
       orchestra.position.x -= center.x
       orchestra.position.z -= center.z
       const placed = new THREE.Group()
-      placed.position.set(defaultComparison.placement.x, 0, defaultComparison.placement.z)
-      placed.rotation.y = defaultComparison.placement.yaw * Math.PI / 180
       placed.add(orchestra)
-      placed.updateMatrixWorld(true)
-
-      const cameraConfig = kitchenSillCamera
-      assert.ok(cameraConfig.x > 0 && cameraConfig.x < 3, 'camera should sit just inside the serving wall')
-      assert.ok(cameraConfig.z < -communityRoom.kitchen.start && cameraConfig.z > -communityRoom.kitchen.end,
-        'camera should sit opposite the kitchen opening')
-      assert.ok(cameraConfig.lensHeight > cameraConfig.sillHeight)
-      const winds = orchestra.children.filter((child) => /^(Flutes|Oboes|Clarinets|Bassoons)\b/.test(child.name))
-        .reduce((bounds, child) => bounds.union(new THREE.Box3().setFromObject(child)), new THREE.Box3())
-      const conductor = new THREE.Box3().setFromObject(
-        orchestra.children.find(({ name }) => name.startsWith('Conductor podium'))!)
-      assert.ok(Math.abs(cameraConfig.z - winds.min.z) < Math.abs(cameraConfig.z - conductor.getCenter(new THREE.Vector3()).z),
-        'kitchen phone should sit nearer the winds than the conductor')
-      assert.ok(cameraConfig.z > winds.min.z - 2, 'kitchen phone should be roughly level with the front of the winds')
-
-      const brass = orchestra.children.filter((child) => isBrassObject(child.name))
-      assert.ok(brass.some(({ name }) => name === 'Trumpets riser'))
-      const boxes = brass.map((child) => new THREE.Box3().setFromObject(child))
-      const brassBounds = boxes.reduce((bounds, box) => bounds.union(box), new THREE.Box3())
-      const frame = kitchenSillCameraFrame(boxes)
-      assert.deepEqual(frame.position, {
-        x: cameraConfig.x, y: cameraConfig.lensHeight, z: cameraConfig.z,
-      })
-      const azimuth = (x: number, z: number) => Math.atan2(z - frame.position.z, x - frame.position.x)
-      const brassCenter = brassBounds.getCenter(new THREE.Vector3())
-      assert.ok(azimuth(frame.target.x, frame.target.z) > azimuth(brassCenter.x, brassCenter.z) + 0.02,
-        'camera should pan right of the brass bounding-box center')
-      const corners = boxes.flatMap((box) => [box.min.x, box.max.x].flatMap((x) =>
-        [box.min.z, box.max.z].map((z) => azimuth(x, z))))
-      assert.ok(Math.abs(azimuth(frame.target.x, frame.target.z)
-        - (Math.min(...corners) + Math.max(...corners)) / 2) < 1e-9, 'brass should be centered left to right')
-
-      for (const aspect of [0.6, videoAspect, 2.4]) {
-        const camera = new THREE.PerspectiveCamera(cameraViewportFov(frame.focalLength, aspect), aspect, 0.05, 700)
-        camera.position.set(frame.position.x, frame.position.y, frame.position.z)
-        camera.lookAt(frame.target.x, frame.target.y, frame.target.z)
-        camera.updateMatrixWorld(true)
-        const frameHeight = Math.min(1, aspect / videoAspect)
-        const frameWidth = frameHeight * videoAspect / aspect
-        for (const child of brass) {
+      const conductor = orchestra.children.find(({ name }) => name.startsWith('Conductor mannequin'))
+      assert.ok(conductor)
+      let originalDirection = new THREE.Vector3()
+      for (const facing of ['windows', 'rear'] as const) {
+        const placement = placementForFacing(defaultComparison.placement, facing)
+        placed.position.set(placement.x, 0, placement.z)
+        placed.rotation.y = placement.yaw * Math.PI / 180
+        placed.updateMatrixWorld(true)
+        const table = tableCameraPosition(facing)
+        const tableBounds = {
+          minX: table.x - tableCamera.width / 2, maxX: table.x + tableCamera.width / 2,
+          minZ: table.z - tableCamera.depth / 2, maxZ: table.z + tableCamera.depth / 2,
+        }
+        assert.ok(tableBounds.maxZ < 0 && tableBounds.minZ > -communityRoom.length)
+        const finEnd = facing === 'windows' ? communityRoom.rearAlcove.finEnd : communityRoom.windowAlcove.finEnd
+        assert.ok(tableBounds.minX > finEnd + 3, 'the camera table should stay away from the estimated exit fin')
+        assert.ok(!overlapsExitBand(tableBounds), 'the table must be outside the modeled exit bands')
+        for (const child of orchestra.children) {
           const bounds = new THREE.Box3().setFromObject(child)
+          if (bounds.isEmpty()) continue
+          const gapX = Math.max(0, tableBounds.minX - bounds.max.x, bounds.min.x - tableBounds.maxX)
+          const gapZ = Math.max(0, tableBounds.minZ - bounds.max.z, bounds.min.z - tableBounds.maxZ)
+          assert.ok(Math.hypot(gapX, gapZ) >= 1, `${child.name} should clear the camera table by at least 1 ft`)
+        }
+
+        const conductorPosition = conductor.getWorldPosition(new THREE.Vector3())
+        const frame = tableCameraFrame(conductorPosition, facing)
+        const audienceSide = facing === 'windows' ? -1 : 1
+        assert.ok(audienceSide * (frame.position.z - conductorPosition.z) < 0,
+          'the table phone should look from behind the orchestra toward the conductor')
+        const movedFrame = tableCameraFrame(conductorPosition.clone().add(new THREE.Vector3(2, 0, -3)), facing)
+        assert.deepEqual(movedFrame.position, frame.position, 'the table stays at the wall when the orchestra moves')
+        assert.equal(movedFrame.target.x, frame.target.x + 2)
+        assert.equal(movedFrame.target.z, frame.target.z - 3)
+        const direction = new THREE.Vector3(frame.target.x - frame.position.x,
+          frame.target.y - frame.position.y, frame.target.z - frame.position.z).normalize()
+        if (facing === 'windows') originalDirection = direction
+        else assert.ok(direction.angleTo(originalDirection.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI))
+          < THREE.MathUtils.degToRad(5), 'the reversed rear shot should retain a similar angle')
+
+        const origin = new THREE.Vector3(frame.position.x, frame.position.y, frame.position.z)
+        for (const height of [4.5, 5.3, 5.8]) {
+          const point = conductorPosition.clone().setY(height)
+          assert.equal(sightlineBlocker(orchestra, origin, point, conductor), undefined,
+            'the conductor should have a modeled clear sightline from the rear phone')
+        }
+
+        const bounds = new THREE.Box3().setFromObject(conductor)
+        for (const aspect of [0.6, videoAspect, 2.4]) {
+          const camera = new THREE.PerspectiveCamera(cameraViewportFov(frame.focalLength, aspect), aspect, 0.05, 700)
+          camera.position.set(frame.position.x, frame.position.y, frame.position.z)
+          camera.lookAt(frame.target.x, frame.target.y, frame.target.z)
+          camera.updateMatrixWorld(true)
+          const frameHeight = Math.min(1, aspect / videoAspect)
+          const frameWidth = frameHeight * videoAspect / aspect
           for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) {
             for (const z of [bounds.min.z, bounds.max.z]) {
               const point = new THREE.Vector3(x, y, z).project(camera)
               assert.ok(Math.abs(point.x) < frameWidth && Math.abs(point.y) < frameHeight && point.z < 1,
-                `all brass should fit the video frame at aspect ${aspect}`)
+                `the conductor should fit the video frame at aspect ${aspect}`)
             }
           }
+        }
+      }
+    } finally {
+      disposeObject(orchestra)
+    }
+  } finally {
+    await server.close()
+  }
+})
+
+test('brass phone frames the brass from a clear position in both facings', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
+  try {
+    const { createRoomOrchestra, disposeObject, roomOrchestraBounds } =
+      await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
+    const orchestra = createRoomOrchestra()
+    try {
+      const center = roomOrchestraBounds(orchestra).getCenter(new THREE.Vector3())
+      orchestra.position.x -= center.x
+      orchestra.position.z -= center.z
+      const placed = new THREE.Group()
+      placed.add(orchestra)
+      for (const facing of ['windows', 'rear'] as const) {
+        const placement = placementForFacing(defaultComparison.placement, facing)
+        placed.position.set(placement.x, 0, placement.z)
+        placed.rotation.y = placement.yaw * Math.PI / 180
+        placed.updateMatrixWorld(true)
+        const position = brassCameraPosition(facing)
+        if (facing === 'windows') {
+          assert.ok(position.x > 0 && position.x < 3, 'camera should sit just inside the serving wall')
+          assert.ok(position.z < -communityRoom.kitchen.start && position.z > -communityRoom.kitchen.end,
+            'camera should sit opposite the kitchen opening')
+          assert.ok(brassCamera.lensHeight > brassCamera.sillHeight)
+          const winds = orchestra.children.filter((child) => /^(Flutes|Oboes|Clarinets|Bassoons)\b/.test(child.name))
+            .reduce((bounds, child) => bounds.union(new THREE.Box3().setFromObject(child)), new THREE.Box3())
+          assert.ok(position.z > winds.min.z - 2, 'kitchen phone should be roughly level with the front of the winds')
+        } else {
+          const r = brassCamera.tripodRadius
+          const tripod = { minX: position.x - r, maxX: position.x + r, minZ: position.z - r, maxZ: position.z + r }
+          assert.ok(!overlapsExitBand(tripod), 'the proposed tripod must stay outside the modeled exit bands')
+          for (const child of orchestra.children) {
+            const bounds = new THREE.Box3().setFromObject(child)
+            if (bounds.isEmpty()) continue
+            const gapX = Math.max(0, tripod.minX - bounds.max.x, bounds.min.x - tripod.maxX)
+            const gapZ = Math.max(0, tripod.minZ - bounds.max.z, bounds.min.z - tripod.maxZ)
+            assert.ok(Math.hypot(gapX, gapZ) >= 1, `${child.name} should clear the brass tripod by at least 1 ft`)
+          }
+        }
+
+        const brass = orchestra.children.filter((child) => isBrassObject(child.name))
+        assert.ok(brass.some(({ name }) => name === 'Trumpets riser'))
+        const boxes = brass.map((child) => new THREE.Box3().setFromObject(child))
+        const brassBounds = boxes.reduce((bounds, box) => bounds.union(box), new THREE.Box3())
+        const frame = brassCameraFrame(boxes, facing)
+        assert.deepEqual(frame.position, { ...position, y: brassCamera.lensHeight })
+        const azimuth = (x: number, z: number) => Math.atan2(z - frame.position.z, x - frame.position.x)
+        const brassCenter = brassBounds.getCenter(new THREE.Vector3())
+        const reference = azimuth(brassCenter.x, brassCenter.z)
+        const offset = (angle: number) => Math.atan2(Math.sin(angle - reference), Math.cos(angle - reference))
+        const corners = boxes.flatMap((box) => [box.min.x, box.max.x].flatMap((x) =>
+          [box.min.z, box.max.z].map((z) => offset(azimuth(x, z)))))
+        assert.ok(Math.abs(offset(azimuth(frame.target.x, frame.target.z))
+          - (Math.min(...corners) + Math.max(...corners)) / 2) < 1e-9, 'brass should be centered left to right')
+
+        for (const aspect of [0.6, videoAspect, 2.4]) {
+          const camera = new THREE.PerspectiveCamera(cameraViewportFov(frame.focalLength, aspect), aspect, 0.05, 700)
+          camera.position.set(frame.position.x, frame.position.y, frame.position.z)
+          camera.lookAt(frame.target.x, frame.target.y, frame.target.z)
+          camera.updateMatrixWorld(true)
+          const frameHeight = Math.min(1, aspect / videoAspect)
+          const frameWidth = frameHeight * videoAspect / aspect
+          for (const child of brass) {
+            const bounds = new THREE.Box3().setFromObject(child)
+            for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) {
+              for (const z of [bounds.min.z, bounds.max.z]) {
+                const point = new THREE.Vector3(x, y, z).project(camera)
+                assert.ok(Math.abs(point.x) < frameWidth && Math.abs(point.y) < frameHeight && point.z < 1,
+                  `all brass should fit the video frame at aspect ${aspect}`)
+              }
+            }
+          }
+        }
+
+        const camera = new THREE.PerspectiveCamera(cameraViewportFov(frame.focalLength, videoAspect), videoAspect, 0.05, 700)
+        camera.position.set(frame.position.x, frame.position.y, frame.position.z)
+        camera.lookAt(frame.target.x, frame.target.y, frame.target.z)
+        camera.updateMatrixWorld(true)
+        for (const seat of brass.filter(({ name }) => /^(Horns|Tuba|Trumpets|Trombones)$/.test(name))) {
+          const point = new THREE.Box3().setFromObject(seat).getCenter(new THREE.Vector3()).setY(4.2)
+          const screen = point.clone().project(camera)
+          assert.ok(Math.abs(screen.x) < 1 && Math.abs(screen.y) < 1 && screen.z < 1,
+            `${seat.name} seated head position should fit the frame`)
+          assert.equal(sightlineBlocker(orchestra, camera.position, point, seat), undefined,
+            `${seat.name} head position should have a modeled clear sightline`)
         }
       }
     } finally {
@@ -643,19 +847,19 @@ test('compact lengthwise candidate keeps the lineup and spacing while fitting th
   const outerWindX = Math.min(...winds.map(({ x }) => x))
   assert.ok(piano.x < outerWindX - 3.5 && piano.z < rowSeats('Flutes')[0].z && piano.z > rowSeats('Horns')[0].z,
     'piano should sit beside the outer winds')
-  const crash = crossroadsCompact.percussion.find(({ instrument }) => instrument === 'Crash cymbals')!
-  assert.ok(Math.abs(crash.z - rowSeats('Horns')[0].z) < 2.5, 'percussion should line up with the brass row')
-  assert.ok(crash.x < Math.min(...rowSeats('Horns').map(({ x }) => x)) - 4, 'percussion should sit stage right of the horns')
-  assert.ok(Math.abs(Math.atan2(crash.x, crash.z + 44) - crash.yaw!) < 0.05, 'percussion should face the conductor')
+  const markTree = crossroadsCompact.percussion.find(({ instrument }) => instrument === 'Mark tree')!
+  assert.ok(Math.abs(markTree.z - rowSeats('Horns')[0].z) < 2.5, 'percussion front arm should line up with the brass row')
+  assert.ok(markTree.x < Math.min(...rowSeats('Horns').map(({ x }) => x)) - 4, 'percussion should sit stage right of the horns')
+  assert.ok(Math.abs(Math.atan2(markTree.x, markTree.z + 44) - markTree.yaw!) < 0.05, 'percussionist should face the conductor')
 
   const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
   try {
-    const { createRoomOrchestra, createStagePlan, disposeObject } =
+    const { createRoomOrchestra, createStagePlan, disposeObject, roomOrchestraBounds } =
       await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
     const width = (layout: 'current' | 'compact') => {
       const orchestra = createRoomOrchestra(layout)
       try {
-        const bounds = new THREE.Box3().setFromObject(orchestra)
+        const bounds = roomOrchestraBounds(orchestra)
         return bounds.max.x - bounds.min.x
       } finally {
         disposeObject(orchestra)
@@ -976,14 +1180,69 @@ test('third horn sits player-right of horn 2 with the microphone centered behind
   }
 })
 
-test('wind microphones use a 17 cm, 110 degree ORTF pair on a short boom', async () => {
+test('wind mono booms follow the inner flute and oboe pairs without stereo bars', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
+  try {
+    const { createStagePlan, createRoomOrchestra, disposeObject, roomOrchestraBounds } =
+      await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
+    for (const venue of [venues.crossroads, crossroadsCompact]) {
+      const plan = createStagePlan('barber', venue)
+      assert.ok(!plan.some(({ name }) => name === 'Mic: Wind stereo pair'))
+      for (const section of ['Flutes', 'Oboes']) {
+        const [principal, second] = venue.musicianRows
+          .filter((row) => row.section === section).flatMap(musicianRowSeats)
+        const mic = plan.find(({ name }) => name === `Mic: Winds between ${section} 1 and 2`)
+        assert.ok(mic)
+        assert.equal(mic.capsules.length, 1)
+        assert.ok(Math.abs(mic.x - (principal.x + second.x) / 2) < 1e-9)
+        assert.ok(Math.abs(mic.z - (principal.z + second.z) / 2 - 2.5) < 1e-9)
+        assert.ok(Math.abs(mic.capsules[0].x - mic.x) < 1e-9,
+          'capsule should remain centered between the first two players')
+        assert.ok(mic.capsules[0].z < mic.z && mic.capsules[0].z > principal.z,
+          'boom should reach toward the row without extending behind the players')
+
+        const moved = createStagePlan('barber', {
+          ...venue,
+          musicianRows: venue.musicianRows.map((row) => row.section === section
+            ? { ...row, xs: row.xs.map((x) => x + 0.5), z: row.z - 1 } : row),
+        }).find(({ name }) => name === mic.name)
+        assert.ok(moved)
+        assert.ok(Math.abs(moved.x - mic.x - 0.5) < 1e-9 && Math.abs(moved.z - mic.z + 1) < 1e-9)
+      }
+    }
+    const orchestra = createRoomOrchestra()
+    try {
+      const before = roomOrchestraBounds(orchestra)
+      const room = orchestra.children.find((child) => child.userData.roomAmbience === true)
+      assert.ok(room)
+      room.position.z += 2
+      assert.ok(roomOrchestraBounds(orchestra).equals(before),
+        'moving the room mic should not move the orchestra placement anchor')
+      for (const section of ['Flutes', 'Oboes']) {
+        const stand = orchestra.getObjectByName(`Mic: Winds between ${section} 1 and 2`)
+        assert.ok(stand?.getObjectByName('Microphone boom'))
+        assert.ok(!stand.getObjectByName('Stereo bar'))
+        const mic = stand.getObjectByName('Condenser microphone')
+        assert.ok(mic)
+        const direction = new THREE.Vector3(0, 1, 0).applyQuaternion(mic.quaternion)
+        assert.ok(direction.y < 0 && direction.z > 0, 'local capsule should aim down and back along the boom')
+      }
+    } finally {
+      disposeObject(orchestra)
+    }
+  } finally {
+    await server.close()
+  }
+})
+
+test('room microphones use a 17 cm, 110 degree ORTF pair behind the main pair', async () => {
   const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
   try {
     const { createStagePlan } = await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
     const microphones: THREE.Object3D[] = []
     const originalGetWorldPosition = THREE.Object3D.prototype.getWorldPosition
     THREE.Object3D.prototype.getWorldPosition = function (target: THREE.Vector3) {
-      if (this.name === 'Condenser microphone' && this.parent?.name === 'Mic: Wind stereo pair') {
+      if (this.name === 'Condenser microphone' && this.parent?.name === 'Mic: Room ORTF stereo pair behind main pair') {
         microphones.push(this)
       }
       return originalGetWorldPosition.call(this, target)
@@ -1017,38 +1276,44 @@ test('wind microphones use a 17 cm, 110 degree ORTF pair on a short boom', async
     assert.ok(stand && stand === microphones[1].parent)
     const stage = stand.parent
     assert.ok(stage)
-    const windSeats = venues.crossroads.musicianRows
-      .filter(({ section }) => ['Flutes', 'Oboes', 'Clarinets', 'Bassoons'].includes(section))
-      .flatMap(musicianRowSeats)
-    const target = new THREE.Vector3(
-      windSeats.reduce((sum, seat) => sum + seat.x, 0) / windSeats.length,
-      venues.crossroads.tiers[0].height + 2.5,
-      windSeats.reduce((sum, seat) => sum + seat.z, 0) / windSeats.length + stage.position.z,
-    )
+    const target = new THREE.Vector3(0, venues.crossroads.tiers[0].height + 4, -58 + stage.position.z)
     const midpoint = capsules[0].clone().add(capsules[1]).multiplyScalar(0.5)
     const bisector = directions[0].clone().add(directions[1]).normalize()
     assert.ok(bisector.distanceTo(target.sub(midpoint).normalize()) < 1e-8,
-      'the center of the pair should aim at the wind section')
+      'the center of the room pair should aim at the orchestra')
     assert.ok(capsules.every((capsule) =>
-      capsule.y - venues.crossroads.tiers[0].height > 5.8
-        && capsule.y - venues.crossroads.tiers[0].height <= 6),
-    'capsules should sit about 6 feet above the deck')
+      capsule.y - venues.crossroads.tiers[0].height > 7.8
+        && capsule.y - venues.crossroads.tiers[0].height <= 8),
+    'capsules should sit about 8 feet above the deck')
     const boom = stand.getObjectByName('Microphone boom')
     const bar = stand.getObjectByName('Stereo bar')
-    assert.ok(boom instanceof THREE.Mesh && boom.geometry instanceof THREE.CylinderGeometry)
+    assert.equal(boom, undefined, 'room pair should use an upright stand')
     assert.ok(bar instanceof THREE.Mesh && bar.geometry instanceof THREE.CylinderGeometry)
-    const boomLength = boom.geometry.parameters.height
-    const boomAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(boom.quaternion)
-    assert.ok(boomLength < 2, 'boom should be shorter than 2 feet')
-    assert.ok(Math.abs(boom.position.y - boomAxis.y * boomLength / 2 - 5) < 1e-9,
-      'boom should start at a 5-foot pole')
-    assert.ok(Math.abs(boom.position.y + boomAxis.y * boomLength / 2 - 6) < 1e-9,
-      'boom should end 6 feet above the deck')
     assert.ok(Math.abs(bar.geometry.parameters.height * 30.48 - 20) < 1e-8,
       'stereo bar should be 20 cm long')
 
-    const windMic = plan.find(({ name }) => name === 'Mic: Wind stereo pair')
+    const mainMic = plan.find(({ name }) => name === 'Mic: Main stereo pair behind conductor')
+    const conductor = plan.find(({ name }) => name.startsWith('Conductor mannequin'))
+    const windMic = plan.find(({ name }) => name === 'Mic: Room ORTF stereo pair behind main pair')
+    assert.ok(mainMic && conductor)
     assert.ok(windMic)
+    assert.ok(Math.abs(windMic.z - mainMic.z - 10) < 1e-9)
+    assert.equal(windMic.x, conductor.x)
+    assert.ok(windMic.z > mainMic.z && mainMic.z > conductor.z)
+    const { planToRoom } =
+      await server.ssrLoadModule('/src/AmpPowerLayout.ts') as typeof import('../src/AmpPowerLayout.ts')
+    for (const facing of ['windows', 'rear'] as const) {
+      const placement = placementForFacing(defaultComparison.placement, facing)
+      const roomPosition = planToRoom(windMic, placement)
+      const mainPosition = planToRoom(mainMic, placement)
+      const conductorPosition = planToRoom(conductor, placement)
+      assert.ok(roomPosition.x > 1 && roomPosition.x < communityRoom.width - 1
+        && roomPosition.z < -1 && roomPosition.z > -communityRoom.length + 1,
+      'room stand should remain inside the room in either orientation')
+      assert.ok(Math.abs(roomPosition.x - conductorPosition.x) < 1e-9)
+      assert.ok(Math.abs(roomPosition.z - conductorPosition.z) > Math.abs(mainPosition.z - conductorPosition.z),
+        'room pair should remain farther behind the conductor after reversing')
+    }
     assert.equal(windMic.capsules.length, 2)
     assert.ok(Math.abs(Math.hypot(
       windMic.capsules[0].x - windMic.capsules[1].x,
@@ -1320,27 +1585,85 @@ test('open piano has one downstage microphone aimed over the body and following 
   }
 })
 
-test('Crossroads percussion faces the conductor in an L with the small instruments on the player left', () => {
-  const percussion = venues.crossroads.percussion
-  const find = (instrument: string) => percussion.find((item) => item.instrument === instrument)!
-  const main = ['Bass drum', 'Crash cymbals', 'Suspended cymbal'].map(find)
-  const side = ['Mark tree', 'Triangle'].map(find)
-  const yaw = main[0].yaw!
-  assert.ok(main.every((item) => item.yaw === yaw), 'main percussion should share one orientation')
-  const lineDirection = { x: Math.cos(yaw), z: -Math.sin(yaw) }
-  const offLine = (item: typeof main[number]) =>
-    (item.x - main[0].x) * lineDirection.z - (item.z - main[0].z) * lineDirection.x
-  assert.ok(main.every((item) => Math.abs(offLine(item)) < 1e-9), 'main percussion should be collinear')
-  const center = main[1]
-  assert.ok(Math.abs(Math.atan2(center.x, center.z + 44) - yaw) < 0.05, 'main line should face the conductor')
-  assert.ok(side.every((item) => Math.abs(item.yaw! - yaw - Math.PI / 2) < 1e-9), 'small percussion should turn 90 degrees')
-  const sideDirection = { x: side[1].x - side[0].x, z: side[1].z - side[0].z }
-  assert.ok(Math.abs(sideDirection.x * lineDirection.x + sideDirection.z * lineDirection.z) < 1e-9,
-    'small percussion leg should be perpendicular to the main line')
-  // lineDirection points to the right hand of a player facing the conductor.
-  const left = (item: typeof main[number]) => -((item.x - center.x) * lineDirection.x + (item.z - center.z) * lineDirection.z)
-  assert.ok(side.every((item) => left(item) > Math.max(...main.map(left)) - 1),
-    'small percussion should sit on the percussionist left')
+test('Crossroads percussion pivots at the suspended cymbal with bass drum then crash cymbals rearward', () => {
+  for (const [venue, player] of [
+    [venues.crossroads, { x: -15, z: -62.5 }],
+    [crossroadsCompact, { x: -11.5, z: -71.5 }],
+  ] as const) {
+    const percussion = venue.percussion
+    const find = (instrument: string) => percussion.find((item) => item.instrument === instrument)!
+    const pivot = find('Suspended cymbal')
+    const yaw = Math.atan2(player.x, player.z + 44)
+    const local = (instrument: string) => {
+      const item = find(instrument)
+      const dx = item.x - player.x
+      const dz = item.z - player.z
+      return {
+        forward: -dx * Math.sin(yaw) - dz * Math.cos(yaw),
+        left: -dx * Math.cos(yaw) + dz * Math.sin(yaw),
+      }
+    }
+    assert.equal(pivot.yaw, yaw)
+    assert.ok(Math.abs(local('Suspended cymbal').forward - 2.2) < 1e-9)
+    assert.ok(Math.abs(local('Suspended cymbal').left - 1.7) < 1e-9, 'pivot must not move')
+    for (const instrument of ['Bass drum', 'Crash cymbals']) {
+      assert.ok(Math.abs(local(instrument).left - local('Suspended cymbal').left) < 1e-9)
+      assert.equal(find(instrument).yaw, yaw, 'heads and cymbal faces should point across the arm toward the player')
+    }
+    assert.ok(local('Suspended cymbal').forward > local('Bass drum').forward)
+    assert.ok(local('Bass drum').forward > local('Crash cymbals').forward)
+    for (const instrument of ['Mark tree', 'Triangle']) {
+      assert.ok(Math.abs(local(instrument).forward - local('Suspended cymbal').forward) < 1e-9)
+      assert.equal(find(instrument).yaw, yaw)
+    }
+    assert.ok(local('Triangle').left < local('Mark tree').left)
+    assert.ok(local('Mark tree').left < local('Suspended cymbal').left)
+    const wireless = createClickTrackPlan(venue).clickTrackWireless.find(({ label }) => label === 'Percussionist')!
+    assert.ok(Math.hypot(wireless.x - player.x, wireless.z - player.z) < 1e-9,
+      'swapping the instruments must not move the percussionist')
+  }
+})
+
+test('front-mounted percussion spot clears the player and favors the triangle and mark tree', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
+  try {
+    const { createRoomOrchestra, disposeObject } =
+      await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
+    const orchestra = createRoomOrchestra('compact')
+    try {
+      orchestra.updateMatrixWorld(true)
+      const stand = orchestra.getObjectByName('Mic: Auxiliary percussion — stage right')!
+      const capsule = stand.getObjectByName('Condenser microphone')!
+      const position = capsule.getWorldPosition(new THREE.Vector3())
+      const axis = new THREE.Vector3(0, 1, 0).applyQuaternion(capsule.getWorldQuaternion(new THREE.Quaternion()))
+      const deckY = orchestra.position.y + venues.crossroads.tiers[0].height
+      const pivot = orchestra.getObjectByName('Suspended cymbal')!
+      const standOffset = stand.getWorldPosition(new THREE.Vector3())
+        .sub(pivot.getWorldPosition(new THREE.Vector3()))
+      const forwardOffset = -standOffset.x * Math.sin(pivot.rotation.y) - standOffset.z * Math.cos(pivot.rotation.y)
+      assert.ok(forwardOffset - 0.42 - 0.54 >= 1,
+        'stand base should clear the front arm by at least 1 ft, outside the player movement area')
+      assert.ok(position.y - deckY > 5.5, 'boom should remain overhead')
+      assert.ok(axis.y < -0.99, 'spot should point straight down over the quiet instruments')
+      const at = (name: string, heightAboveDeck: number) => {
+        const point = orchestra.getObjectByName(name)!.getWorldPosition(new THREE.Vector3())
+        point.y = deckY + heightAboveDeck
+        const offset = point.sub(position)
+        return { distance: offset.length(), angle: THREE.MathUtils.radToDeg(axis.angleTo(offset)) }
+      }
+      const triangle = at('Triangle', 4)
+      const markTree = at('Mark tree', 4)
+      const crash = at('Crash cymbals on stand', 3.55)
+      assert.ok(triangle.angle < 30 && markTree.angle < 30, 'quiet instruments should be on axis')
+      assert.ok(crash.angle > 60, 'crash cymbals should stay well off axis')
+      assert.ok(crash.distance > 1.5 * Math.max(triangle.distance, markTree.distance),
+        'crash cymbals should be much farther from the spot than the quiet instruments')
+    } finally {
+      disposeObject(orchestra)
+    }
+  } finally {
+    await server.close()
+  }
 })
 
 test('venue URLs preserve old links and handle other query parameters', () => {

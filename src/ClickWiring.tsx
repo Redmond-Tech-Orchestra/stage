@@ -11,6 +11,7 @@ import {
   type ClickTrackSection,
 } from './ClickTrackPlan'
 import type { VenueDefinition } from './Venues'
+import type { Placement } from './CrossroadsRoom'
 
 const columnWidth = 364
 const ampBoxY = 248
@@ -57,7 +58,7 @@ function CableBadge({ cables, x, y, width = 52, ownCord = false }: {
   )
 }
 
-export default function ClickWiring({ venue }: { venue: VenueDefinition }) {
+export default function ClickWiring({ venue, placement }: { venue: VenueDefinition; placement?: Placement }) {
   const plan = useMemo(() => createClickTrackPlan(venue), [venue])
   const {
     clickTrackSections, clickTrackWireless, clickTrackTransmitterFeed, clickTrackTotals,
@@ -317,8 +318,8 @@ export default function ClickWiring({ venue }: { venue: VenueDefinition }) {
             Your 1.2 m headphones, unknown-length earbuds and BYO headphones need individual reach checks.</p>
         </section>
       </div>
-      <AmpPower sections={clickTrackSections} />
-      <EquipmentChecklist key={venue.id} plan={plan} venueId={venue.id} />
+      <AmpPower sections={clickTrackSections} placement={placement} />
+      <EquipmentChecklist key={venue.id} plan={plan} venueId={venue.id} placement={placement} />
     </article>
   )
 }

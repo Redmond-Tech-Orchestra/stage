@@ -1,14 +1,14 @@
 import { useMemo } from 'react'
 import { createAmpPowerLayout } from './AmpPowerLayout'
 import { feedCordFeet, type ClickTrackSection } from './ClickTrackPlan'
-import { communityRoom, roomOutlets, roomOutline, type Point2 } from './CrossroadsRoom'
+import { communityRoom, roomOutlets, roomOutline, type Placement, type Point2 } from './CrossroadsRoom'
 
 // Drawn like the stage plan: rear wall at the top, park windows at the bottom, serving counter on the right.
 const toSvg = ({ x, z }: Point2) => ({ x: communityRoom.width - x, y: -z })
 const outletKind = (kind: string) => kind === 'duplex' ? 'duplex receptacle' : 'unidentified plate, maybe not an outlet'
 
-export default function AmpPower({ sections }: { sections: ClickTrackSection[] }) {
-  const { amps, strips } = useMemo(() => createAmpPowerLayout(sections), [sections])
+export default function AmpPower({ sections, placement }: { sections: ClickTrackSection[]; placement?: Placement }) {
+  const { amps, strips } = useMemo(() => createAmpPowerLayout(sections, placement), [sections, placement])
   const { kitchen, window, doors } = communityRoom
   const cordLabel = (feet: number | null) => feet ? `${feet} ft` : 'too far'
 
@@ -63,7 +63,7 @@ export default function AmpPower({ sections }: { sections: ClickTrackSection[] }
             const { x, y } = toSvg(item)
             return (
               <g key={item.id} className={`amp-power-outlet amp-power-${item.kind}`} data-outlet={item.id}>
-                <title>{item.label}: {outletKind(item.kind)}, about {item.height} ft up</title>
+                <title>{`${item.label}: ${outletKind(item.kind)}, about ${item.height} ft up`}</title>
                 <rect x={x - 0.9} y={y - 0.9} width="1.8" height="1.8" rx="0.3" />
                 {item.kind === 'unidentified' && <text x={x} y={y + 0.55} textAnchor="middle">?</text>}
               </g>
@@ -90,8 +90,8 @@ export default function AmpPower({ sections }: { sections: ClickTrackSection[] }
           })}
         </svg>
         <div>
-          <p>Two wall outlets, each feeding one {feedCordFeet} ft heavy-duty (14 AWG) extension cord to one surge-protected
-            6-outlet strip. Confirm both outlets on site.</p>
+          <p>Each strip is fed from a wall outlet through a {feedCordFeet} ft heavy-duty (14 AWG) extension cord.
+            Confirm the outlets on site.</p>
           <ol>
             {strips.map((strip) => (
               <li key={strip.id}>

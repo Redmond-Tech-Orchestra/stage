@@ -12,7 +12,7 @@ import type { VenueSeat } from './Venue3D'
 import type { StagePlanLayers } from './StagePlan'
 import SceneSelector, { type StageScene } from './StageScenes'
 import { crossroadsCompact, venues, venueFromSearch, type VenueId } from './Venues'
-import { comparisonStorageKey, loadRoomComparison } from './CrossroadsRoom'
+import { comparisonStorageKey, loadRoomComparison, placementForFacing, roomFacing, type RoomFacing } from './CrossroadsRoom'
 
 const Venue3D = lazy(() => import('./Venue3D'))
 const CrossroadsRoom3D = lazy(() => import('./CrossroadsRoom3D'))
@@ -425,6 +425,11 @@ function App() {
   const [initialRoomComparison] = useState(loadRoomComparison)
   const [roomComparison, setRoomComparison] = useState(initialRoomComparison.comparison)
   const [roomStorageError, setRoomStorageError] = useState(initialRoomComparison.error)
+  const facing = roomFacing(roomComparison.placement)
+  const chooseFacing = (next: RoomFacing) => setRoomComparison((current) => {
+    const placement = placementForFacing(current.placement, next)
+    return placement === current.placement ? current : { ...current, placement }
+  })
   const venue = venueId === 'crossroads' ? crossroadsCompact : venues[venueId]
   const [sections, setSections] = useState(createDefaultSections)
   const [hoveredSectionId, setHoveredSectionId] = useState<string | null>(null)
@@ -1290,7 +1295,7 @@ function App() {
         </section>
 
         <section
-          className={`preview-panel${previewMode === '3d' ? ' is-3d' : previewMode === 'stage' ? ' is-stage' : previewMode === 'wiring' ? ' is-wiring' : ''}`}
+          className={`preview-panel${previewMode === '3d' ? ' is-3d' : previewMode === 'stage' ? ' is-stage' : previewMode === 'wiring' ? ' is-wiring' : ''}${venueId === 'crossroads' ? ' is-crossroads' : ''}`}
           aria-labelledby={`view-nav-${previewMode}`}
         >
           <div className="preview-heading" hidden={previewMode !== '2d'}>
@@ -1321,6 +1326,23 @@ function App() {
               </div>
             </div>
           </div>
+
+          {venueId === 'crossroads' && previewMode !== '2d' && (
+            <div className="room-orientation-toggle">
+              <span>Orchestra faces</span>
+              <div role="group" aria-label="Orchestra facing">
+                <button type="button" aria-pressed={facing === 'windows'} onClick={() => chooseFacing('windows')}>
+                  Park windows
+                </button>
+                <button type="button" aria-pressed={facing === 'rear'} onClick={() => chooseFacing('rear')}>
+                  Rear wall
+                </button>
+              </div>
+              {facing === 'custom' && <small>Saved custom placement</small>}
+              <small>Exit bands and the window-end return are photo estimates, not verified clearances.
+                The rear-wall preset puts percussion close to the window exit. Verify access on site.</small>
+            </div>
+          )}
 
           <div
             className={`auditorium${audienceTotal > 0 ? ' has-audience' : ''}`}
@@ -1450,14 +1472,14 @@ function App() {
           {previewMode === 'stage' && (
             <Suspense fallback={<div className="venue-3d-loading">Building production stage plan...</div>}>
               {venueId === 'crossroads' && roomStorageError && <p role="alert">{roomStorageError}</p>}
-              <StagePlan scene={stageScene} venue={venue} layers={stageLayers}
+              <StagePlan scene={stageScene} venue={venue} layers={stageLayers} placement={roomComparison.placement}
                 onLayerChange={(layer, visible) => setStageLayers((current) => ({ ...current, [layer]: visible }))} />
             </Suspense>
           )}
           {previewMode === 'wiring' && venueId === 'crossroads' && (
             <Suspense fallback={<div className="venue-3d-loading">Building click wiring map...</div>}>
               {roomStorageError && <p role="alert">{roomStorageError}</p>}
-              <ClickWiring venue={venue} />
+              <ClickWiring venue={venue} placement={roomComparison.placement} />
             </Suspense>
           )}
           {previewMode === '3d' && (

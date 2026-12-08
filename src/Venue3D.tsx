@@ -1606,7 +1606,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     const addSchematicMicrophone = ({
       name, label, x, z, poleHeight, targetX, targetZ, targetHeight,
       boomX = 0, boomY = 0, boomZ = 0, stereoSpacing = 0, yaw = 0,
-      parallelCapsules = false, ortf = false,
+      parallelCapsules = false, ortf = false, roomAmbience = false,
     }: {
       name: string
       label: string
@@ -1623,12 +1623,14 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       yaw?: number
       parallelCapsules?: boolean
       ortf?: boolean
+      roomAmbience?: boolean
     }) => {
       const stand = new THREE.Group()
       stand.name = name
       stand.userData.orchestraSection = name
       stand.userData.microphoneStand = true
       stand.userData.planLabel = label
+      stand.userData.roomAmbience = roomAmbience
       if (ortf) stand.userData.polarPattern = 'cardioid'
       stand.position.set(x, height, z)
       stand.rotation.y = yaw
@@ -1708,6 +1710,12 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       new THREE.Vector3(0, height, -41.1), 8, new THREE.Vector3(),
       new THREE.Vector3(0, height + 5 - 32 / 12, -54), false, true,
     ).userData.planLabel = 'M'
+    addSchematicMicrophone({
+      name: 'Mic: Room ORTF stereo pair behind main pair', label: 'Rm',
+      x: 0, z: -31.1, poleHeight: 8,
+      targetX: 0, targetZ: -58, targetHeight: height + 4,
+      stereoSpacing: 17 / 30.48, ortf: true, roomAmbience: true,
+    })
     const firstDeskFor = (section: string) => {
       const musicStand = stage.children.filter((object) =>
         object.userData.orchestraSection === section && object.name.endsWith('music stand'),
@@ -1754,19 +1762,24 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       x: bassMicBase.x, z: bassMicBase.z, poleHeight: 2.4, boomZ: 0.6, yaw: bass.rotation.y,
       targetX: bassFHoles.x, targetZ: bassFHoles.z, targetHeight: height + 2.2,
     })
-    const windSeats = venue.musicianRows
-      .filter(({ section }) => ['Flutes', 'Oboes', 'Clarinets', 'Bassoons'].includes(section))
-      .flatMap(musicianRowSeats)
-    if (windSeats.length === 0) throw new Error('Missing wind section seats for the stereo microphone.')
-    const windCenter = windSeats.reduce(
-      (center, seat) => center.add(new THREE.Vector3(seat.x, 0, seat.z)),
-      new THREE.Vector3(),
-    ).multiplyScalar(1 / windSeats.length)
-    addSchematicMicrophone({
-      name: 'Mic: Wind stereo pair', label: 'W',
-      x: -1.5, z: -55.5, poleHeight: 5,
-      boomY: 1, boomZ: -1.5, targetX: windCenter.x, targetZ: windCenter.z, targetHeight: height + 2.5,
-      stereoSpacing: 17 / 30.48, ortf: true,
+    ;[
+      { section: 'Flutes', label: 'Wf' },
+      { section: 'Oboes', label: 'Wo' },
+    ].forEach(({ section, label }) => {
+      const seats = venue.musicianRows.filter((row) => row.section === section).flatMap(musicianRowSeats)
+      const [principal, second] = seats
+      if (!principal || !second) throw new Error(`Missing first two ${section} for the wind boom microphone.`)
+      const midpoint = new THREE.Vector3(
+        (principal.x + second.x) / 2, 0, (principal.z + second.z) / 2,
+      )
+      const forward = new THREE.Vector3(-Math.sin(principal.yaw), 0, -Math.cos(principal.yaw))
+      const base = midpoint.clone().addScaledVector(forward, 2.5)
+      addSchematicMicrophone({
+        name: `Mic: Winds between ${section} 1 and 2`, label,
+        x: base.x, z: base.z, poleHeight: 5, yaw: principal.yaw,
+        boomY: 1, boomZ: 1.5,
+        targetX: midpoint.x, targetZ: midpoint.z, targetHeight: height + 2.5,
+      })
     })
     const secondHorn = stage.children.filter((object) => object.name === 'Horns')[1]
     if (!secondHorn) throw new Error('Missing second horn player for the horn microphone.')
@@ -1817,17 +1830,26 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       x: x + 1.5, z: z - 0.5, poleHeight: 4, boomX: -0.7,
       targetX: x, targetZ: z, targetHeight: height + 3.5,
     }))
-    // Aim the percussion pickup at the center of the conductor-facing percussion line.
-    const crashCymbals = venue.percussion.find(({ instrument }) => instrument === 'Crash cymbals')
-    if (crashCymbals) {
-      const percussionYaw = crashCymbals.yaw ?? 0
-      const micDistance = 3
+    // Keep the stand in front of the instruments and boom back above the quiet front arm,
+    // leaving the player's movement area clear. Distance and off-axis pickup reduce crashes.
+    const suspendedCymbal = venue.percussion.find(({ instrument }) => instrument === 'Suspended cymbal')
+    if (suspendedCymbal?.yaw !== undefined) {
+      const percussionYaw = suspendedCymbal.yaw
+      const player = {
+        x: suspendedCymbal.x + Math.sin(percussionYaw) * 2.2 + Math.cos(percussionYaw) * 1.7,
+        z: suspendedCymbal.z + Math.cos(percussionYaw) * 2.2 - Math.sin(percussionYaw) * 1.7,
+      }
+      const playerMark = (forward: number, left: number) => ({
+        x: player.x - Math.sin(percussionYaw) * forward - Math.cos(percussionYaw) * left,
+        z: player.z - Math.cos(percussionYaw) * forward + Math.sin(percussionYaw) * left,
+      })
+      const standMark = playerMark(4.3, -1.65)
+      const smallPercussion = playerMark(2.2, -1.65)
       addSchematicMicrophone({
         name: 'Mic: Auxiliary percussion — stage right', label: 'Ap',
-        x: crashCymbals.x - Math.sin(percussionYaw) * micDistance,
-        z: crashCymbals.z - Math.cos(percussionYaw) * micDistance,
-        poleHeight: 5, boomZ: 0.8, yaw: percussionYaw,
-        targetX: crashCymbals.x, targetZ: crashCymbals.z, targetHeight: height + 2.5,
+        ...standMark,
+        poleHeight: 6.5, boomZ: 2.1, yaw: percussionYaw,
+        targetX: smallPercussion.x, targetZ: smallPercussion.z, targetHeight: height + 4,
       })
     }
     venue.directInputs?.forEach(({ name, label, x, z }) => {
@@ -2496,6 +2518,8 @@ export const createStagePlan = (scene: StageScene = 'barber', venue: VenueDefini
         stairCount: typeof object.userData.stairCount === 'number' ? object.userData.stairCount : 0,
         footprint: footprint ?? null,
         isInfrastructure: object.userData.planInfrastructure === true,
+        // Room ambience mics feed our own recorder, not the engineer's console.
+        separateRecorder: object.userData.roomAmbience === true,
         percussionActive: typeof object.userData.percussionActive === 'boolean'
           ? object.userData.percussionActive : null,
       }
@@ -2516,6 +2540,14 @@ export const createRoomOrchestra = (layout: 'current' | 'compact' = 'compact') =
   })
   stage.position.set(0, -venues.crossroads.tiers[0].height, 0)
   return stage
+}
+
+// Room ambience stands must not recenter the musicians or their room-fixed services.
+// oxlint-disable-next-line react/only-export-components
+export const roomOrchestraBounds = (orchestra: THREE.Object3D) => {
+  orchestra.updateMatrixWorld(true)
+  return orchestra.children.filter((child) => child.userData.roomAmbience !== true)
+    .reduce((bounds, child) => bounds.union(new THREE.Box3().setFromObject(child)), new THREE.Box3())
 }
 
 const createStageLighting = () => {

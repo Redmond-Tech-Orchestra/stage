@@ -16,16 +16,45 @@ export const communityRoom = {
   // `doorWall` from the rear wall, x 0..doorWidth; a full-height fin spans
   // x finStart..finEnd and projects finDepth from the rear wall.
   rearAlcove: { doorWall: 6.8, doorWidth: 4.4, finStart: 6.0, finEnd: 6.93, finDepth: 8.9 },
+  // Window-end fin and exit: edge bearings plus a partly obscured floor contact.
+  // The door-wall depth is especially uncertain; confirm the whole alcove on site.
+  windowAlcove: { doorWall: 2.5, doorStart: 4.5, doorEnd: 7.5, finStart: 9.3, finEnd: 10.0, finDepth: 5.5 },
 }
+
+// A 3 ft approach plus 3 ft for uncertainty in the window-door position.
+const windowExitBand = {
+  id: 'window',
+  x: communityRoom.windowAlcove.finStart / 2,
+  z: -communityRoom.length + communityRoom.windowAlcove.doorWall + 3,
+  width: communityRoom.windowAlcove.finStart,
+  depth: 6,
+}
+
+export const roomExitBands = [
+  ...communityRoom.doors.map((door, index) => ({
+    id: `side-${index + 1}`,
+    x: communityRoom.width - 1.5, z: -(door.start + door.end) / 2,
+    width: 3, depth: door.end - door.start + 4,
+  })),
+  {
+    id: 'rear',
+    x: communityRoom.rearAlcove.finStart / 2, z: -communityRoom.rearAlcove.doorWall - 1.5,
+    width: communityRoom.rearAlcove.finStart, depth: 3,
+  },
+  windowExitBand,
+]
 
 // Floor outline in Three.js coordinates (Z negative into the room), walking the
 // walls with the room interior on the left of each edge.
 export const roomOutline: Point2[] = (() => {
-  const { width, length, rearAlcove: a } = communityRoom
+  const { width, length, rearAlcove: a, windowAlcove: w } = communityRoom
   return [
     { x: width, z: 0 }, { x: a.finEnd, z: 0 }, { x: a.finEnd, z: -a.finDepth },
     { x: a.finStart, z: -a.finDepth }, { x: a.finStart, z: -a.doorWall },
-    { x: 0, z: -a.doorWall }, { x: 0, z: -length }, { x: width, z: -length },
+    { x: 0, z: -a.doorWall }, { x: 0, z: -length + w.doorWall },
+    { x: w.finStart, z: -length + w.doorWall }, { x: w.finStart, z: -length + w.finDepth },
+    { x: w.finEnd, z: -length + w.finDepth }, { x: w.finEnd, z: -length },
+    { x: width, z: -length },
   ]
 })()
 
@@ -55,11 +84,28 @@ export type RoomView = 'projected' | 'model'
 export const roomViews: RoomView[] = ['projected', 'model']
 export type Placement = { x: number; z: number; yaw: number }
 export type Point2 = { x: number; z: number }
+export type RoomFacing = 'windows' | 'rear'
 export type RoomComparison = { placement: Placement; view: RoomView; opacity: number; layout: 'compact' }
 export const defaultComparison: RoomComparison = {
   placement: { x: 18, z: -24, yaw: 180 }, view: 'projected', opacity: 1, layout: 'compact',
 }
 export const comparisonStorageKey = 'crossroads-room-comparison-v2'
+
+export const roomFacing = ({ yaw }: Placement): RoomFacing | 'custom' => {
+  if (yaw === 180) return 'windows'
+  if (yaw === 0 || yaw === 360) return 'rear'
+  return 'custom'
+}
+
+export const placementForFacing = (placement: Placement, facing: RoomFacing): Placement => {
+  const base = roomFacing(placement) === 'custom' ? defaultComparison.placement : placement
+  if (roomFacing(base) === facing) return base
+  return {
+    x: communityRoom.width - base.x,
+    z: -communityRoom.length - base.z,
+    yaw: (base.yaw + 180) % 360,
+  }
+}
 
 export const isRoomComparison = (value: unknown): value is RoomComparison => {
   if (!value || typeof value !== 'object' || !('placement' in value)
@@ -129,7 +175,7 @@ const fitTangent = (position: Point3, target: Point3, boxes: Bounds3[], aspect: 
     for (const z of [bounds.min.z, bounds.max.z]) {
       const vx = x - position.x, vy = y - position.y, vz = z - position.z
       const depth = vx * forward.x + vy * forward.y + vz * forward.z
-      if (depth <= 0) throw new Error(`Orchestra extends behind the ${camera}. Move it away from the window wall.`)
+      if (depth <= 0) throw new Error(`Orchestra extends behind the ${camera}. Move it away from the camera wall.`)
       tangent = Math.max(tangent, Math.abs(vx * right.x + vz * right.z) / (depth * aspect),
         Math.abs(vx * up.x + vy * up.y + vz * up.z) / depth)
     }
@@ -142,11 +188,14 @@ const boundsCenter = (bounds: Bounds3) => ({
   z: (bounds.min.z + bounds.max.z) / 2,
 })
 
-export const windowOverview = (bounds: Bounds3, aspect: number) => {
-  if (!Number.isFinite(aspect) || aspect <= 0) throw new Error('Window overview requires a positive viewport aspect ratio.')
-  const position = { x: communityRoom.width / 2, y: 15, z: -communityRoom.length + 2 }
+export const roomOverview = (bounds: Bounds3, aspect: number, facing: RoomFacing = 'windows') => {
+  if (!Number.isFinite(aspect) || aspect <= 0) throw new Error('Room overview requires a positive viewport aspect ratio.')
+  const position = {
+    x: communityRoom.width / 2, y: 15,
+    z: facing === 'windows' ? -communityRoom.length + 2 : -2,
+  }
   const target = boundsCenter(bounds)
-  const tangent = fitTangent(position, target, [bounds], aspect, 'window overview camera')
+  const tangent = fitTangent(position, target, [bounds], aspect, `${facing === 'windows' ? 'window' : 'rear-wall'} overview camera`)
   return { position, target, fov: 2 * Math.atan(tangent * 1.12) * 180 / Math.PI }
 }
 
@@ -157,49 +206,68 @@ export const cameraViewportFov = (focalLength: number, viewportAspect: number) =
   return 2 * Math.atan((36 / videoAspect / (2 * focalLength)) / frameHeightFraction) * 180 / Math.PI
 }
 
-// The Meydenbauer rear tech camera, moved from 100+ ft back to a tall tripod just inside
-// the park windows on the conductor's center line. The lens matches its 7.5 ft height
-// above the hall floor (3 ft platform plus 4.5 ft tripod) and is widened to frame every
-// orchestra object box (not the mostly empty overall bounding rectangle).
-export const rearCamera = { height: 7.5, glassSetback: 1.5 }
-export const rearCameraFrame = (boxes: Bounds3[], lensX: number) => {
-  if (!boxes.length) throw new Error('The rear camera has no orchestra to frame.')
-  const position = { x: lensX, y: rearCamera.height, z: -communityRoom.length + rearCamera.glassSetback }
+type CameraFacing = ReturnType<typeof roomFacing>
+export const cameraLabels = (facing: CameraFacing) => facing === 'rear'
+  ? {
+      main: 'Main cam (rear wall)', stage: 'Stage DJI',
+      table: 'Rear phone (glass)', brass: 'Brass cam (tripod)',
+    }
+  : {
+      main: 'Rear camera (by glass)', stage: 'Stage DJI',
+      table: 'Rear-wall table phone', brass: 'Kitchen sill phone (brass)',
+    }
+
+// The main tripod follows the conductor's center line on the audience side.
+export const mainCamera = { height: 7.5, glassSetback: 1.5, rearWallSetback: 2 }
+export const mainCameraPosition = (lensX: number, facing: CameraFacing = 'windows') => ({
+  x: lensX, y: mainCamera.height,
+  z: facing === 'rear' ? -mainCamera.rearWallSetback : -communityRoom.length + mainCamera.glassSetback,
+})
+export const mainCameraFrame = (boxes: Bounds3[], lensX: number, facing: CameraFacing = 'windows') => {
+  if (!boxes.length) throw new Error('The main camera has no orchestra to frame.')
+  const position = mainCameraPosition(lensX, facing)
   const center = boundsCenter({
     min: { x: Math.min(...boxes.map((box) => box.min.x)), y: 0, z: Math.min(...boxes.map((box) => box.min.z)) },
     max: { x: Math.max(...boxes.map((box) => box.max.x)), y: 0, z: Math.max(...boxes.map((box) => box.max.z)) },
   })
   const target = { x: center.x, y: 3, z: center.z }
-  const tangent = fitTangent(position, target, boxes, videoAspect, 'rear camera')
+  const tangent = fitTangent(position, target, boxes, videoAspect, 'main camera')
   // Full-frame horizontal half-width is 18 mm; whole millimeters, rounded wider, with a small margin.
   const focalLength = Math.floor(18 / (tangent * videoAspect * 1.05))
-  if (focalLength < 8) throw new Error('The orchestra is too close to the rear camera to frame.')
+  if (focalLength < 8) throw new Error('The orchestra is too close to the main camera to frame.')
   return { position, target, focalLength }
 }
 
-// A phone on a compact tabletop tripod beside the rear wall, clear of the exit alcove.
 // Phone main cameras are about 24-26 mm full-frame equivalent; 26 mm matches the conductor phone.
 export const phoneMainFocalLength = 26
-export const rearWallTableCamera = {
-  x: 23.5, z: -1.6, width: 3, depth: 2, tableHeight: 2.5, lensHeight: 4, focalLength: phoneMainFocalLength,
+export const tableCamera = {
+  rearWall: { x: 23.5, z: -1.6 },
+  // Keep the table farther from the estimated window-side exit fin than a literal 180-degree rotation.
+  windowWall: { x: 15, z: -communityRoom.length + 1.6 },
+  width: 3, depth: 2, tableHeight: 2.5, lensHeight: 4, focalLength: phoneMainFocalLength,
 }
-export const rearWallTableFrame = (conductor: Point3) => ({
-  position: { x: rearWallTableCamera.x, y: rearWallTableCamera.lensHeight, z: rearWallTableCamera.z },
+export const tableCameraPosition = (facing: CameraFacing = 'windows'): Point2 =>
+  facing === 'rear' ? tableCamera.windowWall : tableCamera.rearWall
+export const tableCameraFrame = (conductor: Point3, facing: CameraFacing = 'windows') => ({
+  position: { ...tableCameraPosition(facing), y: tableCamera.lensHeight },
   target: { x: conductor.x, y: conductor.y + 4.2, z: conductor.z },
-  focalLength: rearWallTableCamera.focalLength,
+  focalLength: tableCamera.focalLength,
 })
 
-// Approximate phone mount on the community-room side of the kitchen serving sill.
 export const isBrassObject = (name: string) => /^(Horns|Tuba|Trumpets|Trombones)\b/.test(name)
-export const kitchenSillCamera = {
-  // Upstage end of the serving opening, beside the winds rather than level with the conductor.
-  x: 0.6, z: -26.5, sillHeight: communityRoom.kitchen.height, lensHeight: 3.9, focalLength: phoneMainFocalLength,
+export const brassCamera = {
+  kitchenSill: { x: 0.6, z: -26.5 },
+  // A freestanding tripod on the brass side, outside the modeled side-exit bands.
+  exitSide: { x: 31.5, z: -29 },
+  tripodRadius: 0.75, sillHeight: communityRoom.kitchen.height, lensHeight: 3.9, focalLength: phoneMainFocalLength,
 }
+export const brassCameraPosition = (facing: CameraFacing = 'windows'): Point2 =>
+  facing === 'rear' ? brassCamera.exitSide : brassCamera.kitchenSill
 // Pans to the middle of the brass's horizontal angular spread, since the nearer trumpets and
 // trombones otherwise crowd one edge of the frame while the bounding-box center favors the horns.
-export const kitchenSillCameraFrame = (brass: Bounds3[]) => {
-  if (!brass.length) throw new Error('The kitchen sill phone has no brass to frame.')
-  const position = { x: kitchenSillCamera.x, y: kitchenSillCamera.lensHeight, z: kitchenSillCamera.z }
+export const brassCameraFrame = (brass: Bounds3[], facing: CameraFacing = 'windows') => {
+  if (!brass.length) throw new Error('The brass phone has no brass to frame.')
+  const position = { ...brassCameraPosition(facing), y: brassCamera.lensHeight }
   const center = boundsCenter({
     min: { x: Math.min(...brass.map((b) => b.min.x)), y: Math.min(...brass.map((b) => b.min.y)), z: Math.min(...brass.map((b) => b.min.z)) },
     max: { x: Math.max(...brass.map((b) => b.max.x)), y: Math.max(...brass.map((b) => b.max.y)), z: Math.max(...brass.map((b) => b.max.z)) },
@@ -214,7 +282,7 @@ export const kitchenSillCameraFrame = (brass: Bounds3[]) => {
   return {
     position,
     target: { x: position.x + Math.cos(azimuth) * distance, y: center.y, z: position.z + Math.sin(azimuth) * distance },
-    focalLength: kitchenSillCamera.focalLength,
+    focalLength: brassCamera.focalLength,
   }
 }
 
@@ -250,6 +318,14 @@ export const placementWarnings = (points: Point2[], placement: Placement) => {
   const alcove = communityRoom.rearAlcove
   if (b.minX < alcove.finEnd && b.maxZ > -Math.max(alcove.finDepth, alcove.doorWall + 3)) {
     warnings.push('Bounding footprint reaches the rear-corner fin or the 3-ft approach to the rear exit door (photo estimate, about 1 ft). Keep that exit clear.')
+  }
+  const w = communityRoom.windowAlcove
+  const overlaps = (minX: number, maxX: number, minZ: number, maxZ: number) =>
+    b.minX < maxX && b.maxX > minX && b.minZ < maxZ && b.maxZ > minZ
+  if (overlaps(w.finStart, w.finEnd, -communityRoom.length, -communityRoom.length + w.finDepth)
+    || overlaps(windowExitBand.x - windowExitBand.width / 2, windowExitBand.x + windowExitBand.width / 2,
+      windowExitBand.z - windowExitBand.depth / 2, windowExitBand.z + windowExitBand.depth / 2)) {
+    warnings.push('Bounding footprint reaches the estimated window-end fin or extended exit study band. Verify the door approach on site.')
   }
   return { bounds: b, warnings }
 }
