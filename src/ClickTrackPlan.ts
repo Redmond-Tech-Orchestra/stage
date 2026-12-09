@@ -63,7 +63,7 @@ export const clickTrackInventory = {
   ],
   splitters: { count: 7, outputs: 5 },
   headphones: { count: 12, cordMeters: 1.2 },
-  earbuds: { count: 15, cordFeet: null },
+  earbuds: { count: 15, cordMeters: 1.2 },
 }
 // Cord estimate: drop from the ears to the floor, floor distance plus 10% for routing around chair legs, and slack.
 export const cordRouteFactor = 1.1

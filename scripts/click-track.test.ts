@@ -87,6 +87,7 @@ test('the subway map shows assigned extensions and headphone-only stops without 
     assert.ok(!ids.includes('laptop-charger'))
     assert.ok(checklist.includes('1 laptop and charger'))
     assert.ok(!ids.includes('extra-extensions'), 'additional headphone extensions have already been checked')
+    assert.ok(checklist.includes('15 earbuds with 1.2 m cords'))
     assert.ok(!ids.includes('listening-shortage'), 'total listening-set confirmation is not an inventory task')
     assert.ok(!ids.some((id) => id.startsWith('reach-')), 'individual reach checks are not inventory tasks')
     assert.ok(!ids.some((id) => id.startsWith('connection-')), 'output connections are shown on the map, not the checklist')
@@ -109,16 +110,15 @@ test('the subway map shows assigned extensions and headphone-only stops without 
       assert.ok(!/\b(?:TRS|TS)\b/.test(item))
     }
 
-    const reverse = renderToStaticMarkup(createElement(ClickWiring, {
-      venue: crossroadsCompact, placement: placementForFacing(defaultComparison.placement, 'rear'),
+    const facingWindows = renderToStaticMarkup(createElement(ClickWiring, {
+      venue: crossroadsCompact, placement: placementForFacing(defaultComparison.placement, 'windows'),
     }))
-    const reverseStart = reverse.indexOf('<svg class="click-wiring-map"')
-    assert.equal(reverse.slice(reverseStart, reverse.indexOf('</svg>', reverseStart)), map,
+    const windowsStart = facingWindows.indexOf('<svg class="click-wiring-map"')
+    assert.equal(facingWindows.slice(windowsStart, facingWindows.indexOf('</svg>', windowsStart)), map,
       'turning the whole orchestra must not change its internal cable assignments')
-    assert.ok(reverse.includes('counter outlet, window end: about 24.8 ft of'))
-    assert.ok(reverse.includes('Counter outlet, window end to Winds and brass strip: 24.8 ft planned run'))
-    assert.ok(reverse.includes('2 x 25 ft heavy-duty 14 AWG power extensions'))
-    assert.ok(reverse.includes('3 x 10 ft power extensions'))
+    assert.ok(markup.includes('counter outlet, window end: about 24.8 ft of'))
+    assert.ok(markup.includes('Counter outlet, window end to Winds and brass strip: 24.8 ft planned run'))
+    assert.ok(facingWindows.includes('Counter outlet, rear end to Winds and brass strip: 23 ft planned run'))
     const custom = renderToStaticMarkup(createElement(ClickWiring, {
       venue: crossroadsCompact, placement: { x: 4, z: -10, yaw: 180 },
     }))
@@ -429,15 +429,15 @@ test('unreachable splitter feeds report the missing length rather than borrowing
   assert.ok(plan.clickTrackExtensionBuckets.every(({ spare }) => spare === 0))
 })
 
-test('confirmed stock preserves unknown earbud cord lengths', () => {
-  assert.equal(clickTrackInventory.earbuds.cordFeet, null)
+test('confirmed listening stock needs extra reach on the modeled player runs', () => {
   assert.equal(clickTrackTotals.headphoneSetsAvailable, 27)
   assert.equal(clickTrackTotals.extensionsAvailable, 25)
   assert.equal(clickTrackTotals.splittersShort, 0)
   const players = clickTrackSections.flatMap(({ players }) => players)
-  const headphoneCordFeet = clickTrackInventory.headphones.cordMeters / 0.3048
-  assert.ok(players.every(({ routeFeet }) => routeFeet! > headphoneCordFeet),
-    'the confirmed 1.2 m headphones cannot cover these runs without extra reach')
+  for (const { cordMeters } of [clickTrackInventory.headphones, clickTrackInventory.earbuds]) {
+    assert.ok(players.every(({ routeFeet }) => routeFeet! > cordMeters / 0.3048),
+      'neither supplied listening set can cover these runs without extra reach')
+  }
   for (const splitter of clickTrackSections.flatMap(({ splitters }) => splitters)) {
     assert.ok(players.filter(({ splitter: label }) => label === splitter.label).length <= clickTrackInventory.splitters.outputs,
       'each proposed group fits the owned 5-way splitter capacity')

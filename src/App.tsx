@@ -426,6 +426,8 @@ function App() {
   const [roomComparison, setRoomComparison] = useState(initialRoomComparison.comparison)
   const [roomStorageError, setRoomStorageError] = useState(initialRoomComparison.error)
   const facing = roomFacing(roomComparison.placement)
+  const facingNote = 'Exit bands and the window-end return are photo estimates, not verified clearances. '
+    + (facing === 'rear' ? 'Percussion is close to the window exit. ' : '') + 'Verify access on site.'
   const chooseFacing = (next: RoomFacing) => setRoomComparison((current) => {
     const placement = placementForFacing(current.placement, next)
     return placement === current.placement ? current : { ...current, placement }
@@ -1134,24 +1136,43 @@ function App() {
             </a>
           ))}
         </div>
-        <label className="scene-selector venue-selector">
-          Venue
-          <select value={venueId} onChange={(event) => {
-            const nextId = event.target.value
-            if (nextId !== 'meydenbauer' && nextId !== 'crossroads') return
-            const nextMode = (!venues[nextId].audience && previewMode === '2d')
-              || (nextId !== 'crossroads' && previewMode === 'wiring') ? 'stage' : previewMode
-            const url = new URL(window.location.href)
-            if (nextId === 'meydenbauer') url.searchParams.delete('venue')
-            else url.searchParams.set('venue', nextId)
-            url.hash = viewRoutes.find((route) => route.mode === nextMode)!.path
-            window.history.pushState(null, '', url)
-            setVenueId(nextId)
-            setPreviewMode(nextMode)
-          }}>
-            {Object.values(venues).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        </label>
+        <div className="view-nav-venue-selectors">
+          <label className="scene-selector venue-selector">
+            Venue
+            <select value={venueId} onChange={(event) => {
+              const nextId = event.target.value
+              if (nextId !== 'meydenbauer' && nextId !== 'crossroads') return
+              const nextMode = (!venues[nextId].audience && previewMode === '2d')
+                || (nextId !== 'crossroads' && previewMode === 'wiring') ? 'stage' : previewMode
+              const url = new URL(window.location.href)
+              if (nextId === 'meydenbauer') url.searchParams.delete('venue')
+              else url.searchParams.set('venue', nextId)
+              url.hash = viewRoutes.find((route) => route.mode === nextMode)!.path
+              window.history.pushState(null, '', url)
+              setVenueId(nextId)
+              setPreviewMode(nextMode)
+            }}>
+              {Object.values(venues).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          {venueId === 'crossroads' && previewMode !== '2d' && (
+            <>
+              <label className="scene-selector room-facing-selector" title={facingNote}>
+                Facing
+                <select aria-label="Orchestra facing" aria-describedby="room-facing-note" value={facing}
+                  onChange={(event) => {
+                    const next = event.currentTarget.value
+                    if (next === 'rear' || next === 'windows') chooseFacing(next)
+                  }}>
+                  <option value="rear">Rear wall</option>
+                  <option value="windows">Park windows</option>
+                  {facing === 'custom' && <option value="custom" disabled>Custom placement</option>}
+                </select>
+              </label>
+              <span className="sr-only" id="room-facing-note">{facingNote}</span>
+            </>
+          )}
+        </div>
         <button
           className={`controls-menu-button${isControlsPanelOpen ? ' is-open' : ''}`}
           hidden={previewMode !== '2d'}
@@ -1295,7 +1316,7 @@ function App() {
         </section>
 
         <section
-          className={`preview-panel${previewMode === '3d' ? ' is-3d' : previewMode === 'stage' ? ' is-stage' : previewMode === 'wiring' ? ' is-wiring' : ''}${venueId === 'crossroads' ? ' is-crossroads' : ''}`}
+          className={`preview-panel${previewMode === '3d' ? ' is-3d' : previewMode === 'stage' ? ' is-stage' : previewMode === 'wiring' ? ' is-wiring' : ''}`}
           aria-labelledby={`view-nav-${previewMode}`}
         >
           <div className="preview-heading" hidden={previewMode !== '2d'}>
@@ -1326,23 +1347,6 @@ function App() {
               </div>
             </div>
           </div>
-
-          {venueId === 'crossroads' && previewMode !== '2d' && (
-            <div className="room-orientation-toggle">
-              <span>Orchestra faces</span>
-              <div role="group" aria-label="Orchestra facing">
-                <button type="button" aria-pressed={facing === 'windows'} onClick={() => chooseFacing('windows')}>
-                  Park windows
-                </button>
-                <button type="button" aria-pressed={facing === 'rear'} onClick={() => chooseFacing('rear')}>
-                  Rear wall
-                </button>
-              </div>
-              {facing === 'custom' && <small>Saved custom placement</small>}
-              <small>Exit bands and the window-end return are photo estimates, not verified clearances.
-                The rear-wall preset puts percussion close to the window exit. Verify access on site.</small>
-            </div>
-          )}
 
           <div
             className={`auditorium${audienceTotal > 0 ? ' has-audience' : ''}`}

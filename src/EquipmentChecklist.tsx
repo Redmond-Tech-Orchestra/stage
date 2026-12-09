@@ -146,7 +146,8 @@ const checklistGroups = (plan: Plan, placement?: Placement): ChecklistGroup[] =>
       id: 'listening', title: 'Listening sets',
       items: [
         { id: 'headphones', label: `${clickTrackInventory.headphones.count} headphones with ${clickTrackInventory.headphones.cordMeters} m cords` },
-        { id: 'earbuds', label: `${clickTrackInventory.earbuds.count} earbuds: count, test and measure cord lengths` },
+        { id: 'earbuds', label: `${clickTrackInventory.earbuds.count} earbuds with ${clickTrackInventory.earbuds.cordMeters} m cords`,
+          detail: 'Count and test before use.' },
         { id: 'conductor-cord', label: "Conductor's own headphones and confirmed long cord" },
       ],
     },

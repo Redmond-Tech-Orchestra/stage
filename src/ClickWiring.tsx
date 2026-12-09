@@ -315,7 +315,8 @@ export default function ClickWiring({ venue, placement }: { venue: VenueDefiniti
             Splitter feeds get the shortest sufficient cables first; remaining extensions go longest-first
             to the longest listener runs.
             A player with no extension needs a headphone cord covering their full listener run.
-            Your 1.2 m headphones, unknown-length earbuds and BYO headphones need individual reach checks.</p>
+            The supplied headphones and earbuds both have 1.2 m cords. Check reach for each run,
+            including with any headphones players bring.</p>
         </section>
       </div>
       <AmpPower sections={clickTrackSections} placement={placement} />

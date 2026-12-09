@@ -87,9 +87,9 @@ export type Point2 = { x: number; z: number }
 export type RoomFacing = 'windows' | 'rear'
 export type RoomComparison = { placement: Placement; view: RoomView; opacity: number; layout: 'compact' }
 export const defaultComparison: RoomComparison = {
-  placement: { x: 18, z: -24, yaw: 180 }, view: 'projected', opacity: 1, layout: 'compact',
+  placement: { x: 18, z: -34, yaw: 0 }, view: 'projected', opacity: 1, layout: 'compact',
 }
-export const comparisonStorageKey = 'crossroads-room-comparison-v2'
+export const comparisonStorageKey = 'crossroads-room-comparison-v3'
 
 export const roomFacing = ({ yaw }: Placement): RoomFacing | 'custom' => {
   if (yaw === 180) return 'windows'
@@ -125,11 +125,12 @@ export const isRoomComparison = (value: unknown): value is RoomComparison => {
 export const loadRoomComparison = (storage: Pick<Storage, 'getItem'> = localStorage) => {
   try {
     const current = storage.getItem(comparisonStorageKey)
-    const saved = current ?? storage.getItem('crossroads-room-comparison-v1')
+    const previous = current ?? storage.getItem('crossroads-room-comparison-v2')
+    const saved = previous ?? storage.getItem('crossroads-room-comparison-v1')
     if (saved === null) return { comparison: defaultComparison, error: '' }
     let parsed: unknown = JSON.parse(saved)
     let notice = ''
-    if (current === null && parsed && typeof parsed === 'object') {
+    if (previous === null && parsed && typeof parsed === 'object') {
       const view = 'view' in parsed ? parsed.view : undefined
       const layout = 'layout' in parsed ? parsed.layout : undefined
       if (!['photo1', 'photo5', 'schematic', 'projected', 'model'].includes(String(view))
@@ -142,16 +143,15 @@ export const loadRoomComparison = (storage: Pick<Storage, 'getItem'> = localStor
         && 'x' in placement && 'z' in placement && 'yaw' in placement
         && placement.x === 18 && placement.z === -29 && placement.yaw === 90) {
         placement = defaultComparison.placement
-        notice = 'Using the committed lengthwise layout with rear-exit clearance and photo-projected overview.'
+        notice = 'Using the default rear-wall facing and photo-projected overview. Confirm exit access on site.'
       }
       parsed = { ...parsed, placement, view: 'projected', layout: 'compact', opacity: 1 }
     }
     if (!isRoomComparison(parsed)) throw new Error('Invalid saved room comparison')
-    if (parsed.placement.x === 18 && parsed.placement.z === -20.5 && parsed.placement.yaw === 180) {
-      return {
-        comparison: { ...parsed, placement: defaultComparison.placement },
-        error: 'Moved the previous default layout 3.5 ft downstage to clear the modeled rear-exit fin. Confirm exit access on site.',
-      }
+    // The old default was saved even when no facing was explicitly chosen.
+    if (current === null && parsed.placement.x === 18 && parsed.placement.yaw === 180
+      && (parsed.placement.z === -24 || parsed.placement.z === -20.5)) {
+      return { comparison: { ...parsed, placement: defaultComparison.placement }, error: '' }
     }
     return { comparison: parsed, error: notice }
   } catch (error) {

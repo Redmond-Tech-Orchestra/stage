@@ -54,11 +54,11 @@ On smaller screens, scroll the diagram horizontally to keep labels readable.
 Switching to Meydenbauer from this tab returns to Stage because no Meydenbauer
 click-track plan is defined.
 
-Crossroads has an **Orchestra faces** toggle in Stage, 3D and Click Wiring.
-Choose **Park windows** for the existing layout or **Rear wall** for the reversed
-option. Both use the long direction of the room and keep the orchestra's internal
-spacing, microphones and click wiring together. The choice is saved in browser
-`localStorage` with the room comparison. The Stage view keeps the orchestra upright
+Crossroads defaults to **Rear wall**. The **Facing** dropdown in the top navigation
+also offers **Park windows** in Stage, 3D and Click Wiring. Both use the long direction
+of the room and keep the orchestra's internal spacing, microphones and click wiring
+together. The choice is saved in browser `localStorage` with the room comparison.
+The Stage view keeps the orchestra upright
 and moves the labeled room walls, exit study bands, power and camera markers
 around it. The Click Wiring power plan and checklist use the selected room placement;
 the internal cable assignments are unchanged.
@@ -69,25 +69,25 @@ orchestra, including on narrow screens. The **Room view** and **Camera**
 menus sit in the top navigation bar beside the venue picker. Choosing **Free view**
 after a camera, or pressing Home, restores the default view. The same menu offers:
 
-- **Rear camera (by glass)** / **Main cam (rear wall)**: the main tripod stands
-  behind the conductor on the center line, 1.5 ft inside the windows in the original
-  layout or 2 ft inside the rear wall in the reversed layout. The lens is 7.5 ft above
+- **Main cam (rear wall)** / **Rear camera (by glass)**: the main tripod stands
+  behind the conductor on the center line, 2 ft inside the rear wall in the default
+  layout or 1.5 ft inside the windows when facing the park. The lens is 7.5 ft above
   the floor (the Meydenbauer 3 ft platform plus 4.5 ft tripod). Its focal length is
-  fitted so the orchestra fills a 16:9 frame; the reversed layout needs about 20 mm
+  fitted so the orchestra fills a 16:9 frame; the default layout needs about 20 mm
   full-frame equivalent. Check actual framing and tripod clearance on site.
 - **Stage DJI**: the 120 degree DJI and conductor-facing phone pole between the conductor
   and the center winds. On the flat Crossroads floor the DJI tilts 20 degrees down to
   take in the seated winds. It rotates with the orchestra and retains the same angle.
-- **Rear-wall table phone** / **Rear phone (glass)**: a landscape phone on its
+- **Rear phone (glass)** / **Rear-wall table phone**: a landscape phone on its
   main (1x) camera, modeled as about 26 mm full-frame equivalent, angled from behind
   the orchestra toward the conductor. The 4 ft high phone sits on a 3 by 2 ft table
-  near the rear wall in the original layout or near the windows in the reversed
-  layout. The reversed table is shifted away from the estimated window-exit fin while
+  near the windows by default or near the rear wall when facing the park.
+  The glass-side table is shifted away from the estimated window-exit fin while
   retaining a similar angle. Check its clearance and the sightline on site.
-- **Kitchen sill phone (brass)** / **Brass cam (tripod)**: a landscape
+- **Brass cam (tripod)** / **Kitchen sill phone (brass)**: a landscape
   phone on its main camera (about 26 mm equivalent), panned to center the brass,
-  their stands and trumpet riser. In the original layout it uses a small clamp on
-  the kitchen sill. In the reversed layout it needs a separate tripod, proposed about
+  their stands and trumpet riser. When facing the park it uses a small clamp on
+  the kitchen sill. The default layout needs a separate tripod, proposed about
   4.5 ft inside the opposite wall at a 3.9 ft lens height. This position is outside
   the modeled exit bands, but the exits and divider are approximate; confirm safe
   access, support and sightlines on site. Phone lenses vary, and seated players are
@@ -100,16 +100,15 @@ and the approximate-area tint have been removed, as has the on-screen **Fit stud
 list (`placementWarnings` in `src/CrossroadsRoom.ts` still computes it for the tests). The actual orchestra models and
 relative player spacing are reused without scaling. Other venues are unaffected.
 
-The default lengthwise placement has the conductor's back toward the windows. It is
-3.5 ft farther downstage than the previous rear-wall arrangement, so the trumpet
-riser clears the modeled rear-exit fin. The reversed option rotates the layout
-180 degrees about the room center; the windows are then behind the orchestra.
-In that option a trombone stand reaches the approximate side-exit study band,
+The default lengthwise placement puts the windows behind the orchestra. The
+park-facing option rotates the layout 180 degrees about the room center and
+keeps the trumpet riser clear of the modeled rear-exit fin. In the default
+layout a trombone stand reaches the approximate side-exit study band,
 and the piano is close to the serving-counter side. A photo-estimated window-end
 fin projects about 5.5 ft into the room; the crash cymbals sit near
 it in the model. The crash cymbals and bass drum also reach the extended window-exit
 study band. The fin and doorway positions are uncertain by several feet, so they
-may overlap the layout. The reversed layout is kept set back until the wall and
+may overlap the layout. The default layout is kept set back until the wall and
 door approach can be measured.
 Check exit access, counter clearance, camera sightlines and all other clearances
 on site before using either option. These are geometric comparisons, not
@@ -168,9 +167,9 @@ The viewer now uses only the center-room panorama (image 1), not the kitchen
 perspective. Its 4096 by 2048 local copy is in
 `public/crossroads` to avoid remote texture CORS failures. Saved kitchen-view
 and schematic selections migrate to the photo-projected room and committed
-layout. Saved custom placement is preserved; the former across-room default
-changes to the new lengthwise default. The former lengthwise default also shifts
-3.5 ft downstage to clear the modeled rear-exit fin; custom placements remain unchanged.
+layout. Older saves matching the former default presets migrate to the rear-wall
+default, because the planner saved those presets even when no facing was selected.
+Saved custom placements are preserved, and new choices persist across reloads.
 The source tour remains
 the attribution reference; public viewing does not establish redistribution
 rights. Obtain permission before publicly redistributing the reference photo.
@@ -390,10 +389,10 @@ Check reception and receiver batteries before use. The confirmed inventory is:
 - Stereo headphone extensions: 2 of 2 m, 15 of 6 ft and 8 of 10 ft.
 - 7 passive 5-way splitters.
 - 12 headphones with 1.2 m cords (about 3.94 ft).
-- 15 earbuds with unknown cord lengths.
+- 15 earbuds with 1.2 m cords (about 3.94 ft).
 
 Some musicians are expected to bring their own headphones. Check their connectors
-and cord lengths, and measure the earbud cords, before assigning routes.
+and cord lengths before assigning routes.
 The current six-hub layout uses 6 of the 7 owned 5-way splitters (violins,
 cellos, flute/clarinet players, double reeds, horns and trumpets/trombones),
 leaving 1 spare. No podium splitter is needed.
@@ -506,12 +505,16 @@ rear wall) is treated as an outlet too; the plate at the divider pillar base may
 jack (`roomOutlets` in `src/CrossroadsRoom.ts`). Confirm every outlet on site. The Click
 Wiring page's **Amp power** plan (`createAmpPowerPlan` in `src/ClickTrackPlan.ts`) maps
 the amps into the room with the selected placement, and the Stage page's
-**Amp power** layer (off by default) draws the same outlets, strips and cords over the stage plan:
+**Amp power** layer (off by default) draws the same outlets, strips and cords over the stage plan.
+For the default rear-wall facing, the audio hub strip uses the exit-wall chair-rail
+outlet (about 24.6 ft) and the floor strip uses the window-end counter duplex
+(about 24.8 ft). Both strips use 25 ft extensions.
+For the park-facing option:
 
-- Rear-end counter outlet, 25 ft heavy-duty (14 AWG) extension cord, about 23.5 ft required
+- Window-end counter outlet, 25 ft heavy-duty (14 AWG) extension cord, about 23.5 ft required
   including slack, to the audio hub strip on the cart. The strings amp, laptop charger and electric violin
   speaker amp plug in directly. Optionally, a 10 ft cord runs to a USB charger at the DJI pole base.
-- The other receptacle of the rear-end counter duplex, 25 ft extension cord, about 23.2 ft
+- Rear-end counter outlet, 25 ft extension cord, about 23 ft
   required including slack, to a floor strip between the winds and brass amps. The downstage
   shift makes this outlet nearer than the piano outlet. The strip sits midway between the amps, and a
   10 ft cord runs from it to each amp.
@@ -795,10 +798,10 @@ at Crossroads, the main camera and table and brass phones), and, at Crossroads, 
 markers. Only musicians and Mics & DI are shown by default; cameras, click wiring and
 amp power are hidden. Stage structures and the audio cart stay visible for context. Layer
 choices last while switching views; the sidebar and 3D view are unaffected.
-Camera markers share a blue symbol and use the same names as the 3D camera menu:
-Stage DJI, Rear camera (by glass), Rear-wall table phone, and Kitchen sill phone (brass).
-In the reversed layout the last three become Main cam (rear wall), Rear phone (glass),
-and Brass cam (tripod), at the same positions as their 3D views.
+Camera markers share a blue symbol and match the positions and labels in the 3D camera menu.
+The default names are Stage DJI, Main cam (rear wall), Rear phone (glass), and
+Brass cam (tripod). When facing the park, the last three become Rear camera (by glass),
+Rear-wall table phone, and Kitchen sill phone (brass).
 At Crossroads, every filter state uses the same nominal 36 by 58 ft room outline,
 including the rear-exit recess, registered to the 3D layout. The old placeholder deck
 rectangle is not drawn. The full room stays in frame and the audience label sits

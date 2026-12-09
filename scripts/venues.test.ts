@@ -44,11 +44,12 @@ test('room camera selector starts in free view without a duplicate overview', as
       for (const choice of ['rear', 'stage', 'table', 'kitchen']) {
         assert.ok(selector.includes(`value="${choice}"`), `${choice} camera should remain available`)
       }
-      const reversed = renderToStaticMarkup(createElement(CrossroadsRoom3D, {
-        comparison: { ...defaultComparison, view, placement: placementForFacing(defaultComparison.placement, 'rear') },
+      for (const label of Object.values(cameraLabels('rear'))) assert.ok(markup.includes(`>${label}</option>`))
+      const facingWindows = renderToStaticMarkup(createElement(CrossroadsRoom3D, {
+        comparison: { ...defaultComparison, view, placement: placementForFacing(defaultComparison.placement, 'windows') },
         setComparison: () => {}, storageError: '',
       }))
-      for (const label of Object.values(cameraLabels('rear'))) assert.ok(reversed.includes(`>${label}</option>`))
+      for (const label of Object.values(cameraLabels('windows'))) assert.ok(facingWindows.includes(`>${label}</option>`))
     }
   } finally {
     await server.close()
@@ -63,7 +64,8 @@ test('stage layers independently filter the drawing while retaining venue contex
     const { planToRoom, roomToPlan } =
       await server.ssrLoadModule('/src/AmpPowerLayout.ts') as typeof import('../src/AmpPowerLayout.ts')
     const allLayersVisible = { musicians: true, microphones: true, clickWiring: true, power: true, cameras: true }
-    const render = (overrides: Partial<typeof allLayersVisible>, venue = crossroadsCompact, placement = defaultComparison.placement) =>
+    const windowsFacing = placementForFacing(defaultComparison.placement, 'windows')
+    const render = (overrides: Partial<typeof allLayersVisible>, venue = crossroadsCompact, placement?: typeof windowsFacing) =>
       renderToStaticMarkup(createElement(StagePlan, {
         scene: 'barber', venue, placement, layers: { ...allLayersVisible, ...overrides }, onLayerChange: () => {},
       }))
@@ -74,10 +76,10 @@ test('stage layers independently filter the drawing while retaining venue contex
       return markup.slice(start, end)
     }
 
-    const all = drawing(render({}))
+    const all = drawing(render({}, crossroadsCompact, windowsFacing))
     const boundary = (markup: string) => markup.match(/<polygon data-room-outline="crossroads"[^>]*>/)?.[0]
     const viewport = (markup: string) => markup.match(/viewBox="([^"]+)"/)?.[1]
-    const expectedOutline = roomOutline.map((point) => roomToPlan(point)).map(({ x, z }) => `${x},${z}`).join(' ')
+    const expectedOutline = roomOutline.map((point) => roomToPlan(point, windowsFacing)).map(({ x, z }) => `${x},${z}`).join(' ')
     assert.ok(boundary(all)?.includes(`points="${expectedOutline}"`),
       'the stage plan should use the same room outline and placement as the 3D view')
     assert.ok(!all.includes(`d="${crossroadsCompact.planOutline}"`), 'the placeholder deck should not be drawn')
@@ -85,13 +87,13 @@ test('stage layers independently filter the drawing while retaining venue contex
       const filtered = drawing(render({
         musicians: Boolean(mask & 1), microphones: Boolean(mask & 2),
         clickWiring: Boolean(mask & 4), power: Boolean(mask & 8), cameras: Boolean(mask & 16),
-      }))
+      }, crossroadsCompact, windowsFacing))
       assert.equal(boundary(filtered), boundary(all), `room outline should stay fixed for filter state ${mask}`)
       assert.equal(viewport(filtered), viewport(all), `viewport should stay fixed for filter state ${mask}`)
       assert.equal((filtered.match(/<title>Community room walls<\/title>/g) ?? []).length, 1)
     }
     const [left, top, width, height] = viewport(all)!.split(' ').map(Number)
-    for (const { x, z } of roomOutline.map((point) => roomToPlan(point))) {
+    for (const { x, z } of roomOutline.map((point) => roomToPlan(point, windowsFacing))) {
       assert.ok(x > left && x < left + width && z > top && z < top + height,
         'the complete room outline should fit inside the viewport')
     }
@@ -101,8 +103,8 @@ test('stage layers independently filter the drawing while retaining venue contex
     assert.ok(all.includes('<title>Grand piano</title>'))
     assert.ok(all.includes('<title>Concert harp</title>'))
     assert.ok(all.includes('<title>First violins</title>'))
-    const defaultCameraLabels = ['Stage DJI', 'Rear camera (by glass)', 'Rear-wall table phone', 'Kitchen sill phone (brass)']
-    for (const label of defaultCameraLabels) {
+    const windowsCameraLabels = Object.values(cameraLabels('windows'))
+    for (const label of windowsCameraLabels) {
       assert.ok(all.includes(`<title>${label}</title>`), `${label} should have a named marker`)
       assert.ok(all.includes(`fill="#174e68">${label}</text>`), `${label} should have a visible matching label`)
     }
@@ -119,7 +121,7 @@ test('stage layers independently filter the drawing while retaining venue contex
     assert.ok(!withoutMusicians.includes('<title>First violins</title>'))
     assert.ok(withoutMusicians.includes('<title>Audio hub:'))
     assert.ok(withoutMusicians.includes('<title>Trumpets riser</title>'))
-    for (const label of defaultCameraLabels) assert.ok(withoutMusicians.includes(`<title>${label}</title>`))
+    for (const label of Object.values(cameraLabels('rear'))) assert.ok(withoutMusicians.includes(`<title>${label}</title>`))
     assert.ok(withoutMusicians.includes('data-stage-layer="microphones"'))
     assert.ok(withoutMusicians.includes('data-stage-layer="click-wiring"'))
 
@@ -153,7 +155,7 @@ test('stage layers independently filter the drawing while retaining venue contex
     assert.ok(!withoutCameras.includes('data-stage-layer="cameras"'))
     assert.ok(!withoutCameras.includes('Rear-wall table phone'))
     assert.ok(!withoutCameras.includes('Kitchen sill phone'))
-    for (const label of defaultCameraLabels) assert.ok(!withoutCameras.includes(`<title>${label}</title>`))
+    for (const label of Object.values(cameraLabels('rear'))) assert.ok(!withoutCameras.includes(`<title>${label}</title>`))
     assert.ok(withoutCameras.includes('data-stage-layer="musicians"'))
     assert.ok(withoutCameras.includes('<title>Audio hub:'))
     // The visible counter outlet lands on the serving-counter side of the stage plan, beside the audio cart.
@@ -162,13 +164,12 @@ test('stage layers independently filter the drawing while retaining venue contex
     assert.ok(all.includes('data-power-strip="hub"') && all.includes('data-power-strip="floor"'))
     assert.ok(all.includes('<title>Counter outlet, rear end to the winds and brass strip: 25 ft'))
 
-    const reversed = placementForFacing(defaultComparison.placement, 'rear')
-    const reverseDrawing = drawing(render({}, crossroadsCompact, reversed))
-    const reverseOutline = roomOutline.map((point) => roomToPlan(point, reversed))
+    const rearDrawing = drawing(render({}))
+    const rearOutline = roomOutline.map((point) => roomToPlan(point))
       .map(({ x, z }) => `${x},${z}`).join(' ')
-    assert.ok(boundary(reverseDrawing)?.includes(`points="${reverseOutline}"`))
-    assert.notEqual(boundary(reverseDrawing), boundary(all))
-    for (const map of [all, reverseDrawing]) {
+    assert.ok(boundary(rearDrawing)?.includes(`points="${rearOutline}"`))
+    assert.notEqual(boundary(rearDrawing), boundary(all))
+    for (const map of [all, rearDrawing]) {
       assert.ok(map.includes('data-room-wall="windows"') && map.includes('PARK WINDOWS'))
       assert.ok(map.includes('data-room-wall="rear"') && map.includes('REAR WALL'))
       assert.ok(map.includes('data-exit-band="side-1"') && map.includes('data-exit-band="rear"')
@@ -176,23 +177,23 @@ test('stage layers independently filter the drawing while retaining venue contex
       assert.ok(map.includes('Window exit study band includes an uncertainty allowance'))
     }
     const windows = { x: 18, z: -communityRoom.length }
-    assert.ok(roomToPlan(windows).z > -44, 'windows should be in front of the conductor initially')
-    assert.ok(roomToPlan(windows, reversed).z < -44, 'windows should be behind the orchestra when reversed')
-    const reverseOutlet = roomToPlan({ x: 0, z: -38.3 }, reversed)
-    assert.ok(reverseDrawing.includes(`data-outlet="counter-window" transform="translate(${reverseOutlet.x} ${reverseOutlet.z})"`))
-    assert.ok(reverseDrawing.includes('<title>Counter outlet, window end to the winds and brass strip: 25 ft'))
+    assert.ok(roomToPlan(windows, windowsFacing).z > -44, 'windows should be in front of the conductor when facing them')
+    assert.ok(roomToPlan(windows).z < -44, 'windows should be behind the orchestra by default')
+    const rearOutlet = roomToPlan({ x: 0, z: -38.3 })
+    assert.ok(rearDrawing.includes(`data-outlet="counter-window" transform="translate(${rearOutlet.x} ${rearOutlet.z})"`))
+    assert.ok(rearDrawing.includes('<title>Counter outlet, window end to the winds and brass strip: 25 ft'))
     const conductor = (await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx'))
       .createStagePlan('barber', crossroadsCompact).find(({ name }) => name.startsWith('Conductor mannequin'))
     assert.ok(conductor)
-    const reverseLabels = cameraLabels('rear')
+    const rearLabels = cameraLabels('rear')
     const expectedCameras = [
-      ['rear', reverseLabels.main, mainCameraPosition(planToRoom(conductor, reversed).x, 'rear')],
-      ['table', reverseLabels.table, tableCameraPosition('rear')],
-      ['kitchen', reverseLabels.brass, brassCameraPosition('rear')],
+      ['rear', rearLabels.main, mainCameraPosition(planToRoom(conductor).x, 'rear')],
+      ['table', rearLabels.table, tableCameraPosition('rear')],
+      ['kitchen', rearLabels.brass, brassCameraPosition('rear')],
     ] as const
     for (const [id, label, position] of expectedCameras) {
-      const { x, z } = roomToPlan(position, reversed)
-      assert.ok(reverseDrawing.includes(
+      const { x, z } = roomToPlan(position)
+      assert.ok(rearDrawing.includes(
         `data-camera="${id}"><title>${label}</title><g transform="translate(${x} ${z})"`),
       `${label} marker must match its 3D camera position`)
     }
@@ -217,11 +218,11 @@ test('stage layers independently filter the drawing while retaining venue contex
 })
 
 test('switching facing rotates the placement through the room center and preserves the lineup', () => {
-  const forward = defaultComparison.placement
-  const reverse = placementForFacing(forward, 'rear')
+  const reverse = defaultComparison.placement
+  const forward = placementForFacing(reverse, 'windows')
   assert.equal(roomFacing(forward), 'windows')
   assert.equal(roomFacing(reverse), 'rear')
-  assert.deepEqual(placementForFacing(reverse, 'windows'), forward)
+  assert.deepEqual(placementForFacing(forward, 'rear'), reverse)
   assert.equal(placementForFacing(reverse, 'rear'), reverse)
   for (const point of [{ x: 0, z: 10 }, { x: 8, z: -12 }, { x: -9, z: 4 }]) {
     const first = placePoint(point, forward)
@@ -234,9 +235,6 @@ test('switching facing rotates the placement through the room center and preserv
   const custom = { x: 19, z: -27, yaw: 90 }
   assert.equal(roomFacing(custom), 'custom')
   assert.deepEqual(placementForFacing(custom, 'rear'), reverse)
-  assert.deepEqual(loadRoomComparison({
-    getItem: (key) => key === comparisonStorageKey ? JSON.stringify({ ...defaultComparison, placement: reverse }) : null,
-  }).comparison.placement, reverse)
 })
 
 test('room rotations preserve spacing and report the unchanged layout exceeding the short wall', () => {
@@ -404,13 +402,6 @@ test('legacy room settings migrate to the committed layout and projected overvie
   assert.deepEqual(loadRoomComparison({
     getItem: (key) => key === comparisonStorageKey ? JSON.stringify(selectedModel) : null,
   }).comparison, selectedModel)
-  const previousDefault = loadRoomComparison({
-    getItem: (key) => key === comparisonStorageKey ? JSON.stringify({
-      ...selectedModel, placement: { x: 18, z: -20.5, yaw: 180 },
-    }) : null,
-  })
-  assert.deepEqual(previousDefault.comparison, selectedModel)
-  assert.ok(previousDefault.error.includes('rear-exit fin'))
   const customPlacement = { ...selectedModel, placement: { x: 18.5, z: -20.5, yaw: 180 } }
   assert.deepEqual(loadRoomComparison({
     getItem: (key) => key === comparisonStorageKey ? JSON.stringify(customPlacement) : null,
@@ -418,7 +409,26 @@ test('legacy room settings migrate to the committed layout and projected overvie
   assert.deepEqual(loadRoomComparison({ getItem: () => null }).comparison, defaultComparison)
 })
 
-test('room orchestra matches the stage plan and clears the rear-exit fin at the committed placement', async () => {
+test('rear-wall default replaces the old saved presets without overriding new choices or legacy custom placements', () => {
+  const getRoom = (key: string, placement: typeof defaultComparison.placement) =>
+    loadRoomComparison({ getItem: (requested) => requested === key ? JSON.stringify({
+      ...defaultComparison, view: 'model', placement,
+    }) : null }).comparison
+
+  const rear = { x: 18, z: -34, yaw: 0 }
+  const windows = { x: 18, z: -24, yaw: 180 }
+  assert.deepEqual(loadRoomComparison({ getItem: () => null }).comparison.placement, rear)
+  for (const z of [-24, -20.5]) {
+    const migrated = getRoom('crossroads-room-comparison-v2', { ...windows, z })
+    assert.deepEqual(migrated.placement, rear)
+    assert.equal(migrated.view, 'model')
+  }
+  assert.deepEqual(getRoom(comparisonStorageKey, windows).placement, windows)
+  const custom = { x: 19, z: -27, yaw: 90 }
+  assert.deepEqual(getRoom('crossroads-room-comparison-v2', custom).placement, custom)
+})
+
+test('room orchestra matches the stage plan in both facings with the expected exit clearances', async () => {
   const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
   try {
     const { createStagePlan, createRoomOrchestra, disposeObject, roomOrchestraBounds } =
@@ -450,7 +460,8 @@ test('room orchestra matches the stage plan and clears the rear-exit fin at the 
       orchestra.position.z -= center.z
       const placed = new THREE.Group()
       placed.add(orchestra)
-      for (const placement of [defaultComparison.placement, placementForFacing(defaultComparison.placement, 'rear')]) {
+      const windows = placementForFacing(defaultComparison.placement, 'windows')
+      for (const placement of [defaultComparison.placement, windows]) {
         placed.position.set(placement.x, 0, placement.z)
         placed.rotation.y = placement.yaw * Math.PI / 180
         placed.updateMatrixWorld(true)
@@ -461,8 +472,8 @@ test('room orchestra matches the stage plan and clears the rear-exit fin at the 
             `${item.name} should have the same room position in 2D and 3D`)
         })
       }
-      placed.position.set(defaultComparison.placement.x, 0, defaultComparison.placement.z)
-      placed.rotation.y = defaultComparison.placement.yaw * Math.PI / 180
+      placed.position.set(windows.x, 0, windows.z)
+      placed.rotation.y = windows.yaw * Math.PI / 180
       placed.updateMatrixWorld(true)
       const riser = orchestra.getObjectByName('Trumpets riser')
       assert.ok(riser)
@@ -472,9 +483,9 @@ test('room orchestra matches the stage plan and clears the rear-exit fin at the 
       assert.ok(bounds.min.x > 0 && bounds.max.x < communityRoom.width
         && bounds.min.z > -communityRoom.length, 'the trumpet riser should stay inside the room')
 
-      const reverse = placementForFacing(defaultComparison.placement, 'rear')
-      placed.position.set(reverse.x, 0, reverse.z)
-      placed.rotation.y = reverse.yaw * Math.PI / 180
+      const rear = defaultComparison.placement
+      placed.position.set(rear.x, 0, rear.z)
+      placed.rotation.y = rear.yaw * Math.PI / 180
       placed.updateMatrixWorld(true)
       const w = communityRoom.windowAlcove
       const windowBand = roomExitBands.find((band) => band.id === 'window')
