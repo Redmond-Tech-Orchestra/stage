@@ -11,7 +11,7 @@ import './App.css'
 import type { VenueSeat } from './Venue3D'
 import type { StagePlanLayers } from './StagePlan'
 import SceneSelector, { type StageScene } from './StageScenes'
-import { crossroadsCompact, venues, venueFromSearch, type VenueId } from './Venues'
+import { crossroadsCompact, isVenueId, venues, venueFromSearch, type VenueId } from './Venues'
 import { comparisonStorageKey, loadRoomComparison, placementForFacing, roomFacing, type RoomFacing } from './CrossroadsRoom'
 
 const Venue3D = lazy(() => import('./Venue3D'))
@@ -1141,7 +1141,7 @@ function App() {
             Venue
             <select value={venueId} onChange={(event) => {
               const nextId = event.target.value
-              if (nextId !== 'meydenbauer' && nextId !== 'crossroads') return
+              if (!isVenueId(nextId)) return
               const nextMode = (!venues[nextId].audience && previewMode === '2d')
                 || (nextId !== 'crossroads' && previewMode === 'wiring') ? 'stage' : previewMode
               const url = new URL(window.location.href)

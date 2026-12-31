@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { createStagePlan } from './Venue3D'
 import type { StageScene } from './StageScenes'
-import type { VenueDefinition } from './Venues'
+import { musicianLineup, type VenueDefinition } from './Venues'
 import { createClickTrackPlan, extensionCableLabel, feedCordFeet, listenerCableLabel } from './ClickTrackPlan'
 import { createAmpPowerLayout, planToRoom, roomToPlan } from './AmpPowerLayout'
 import {
@@ -79,9 +79,17 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
     .map((item, index) => ({ item, channel: micInputCount + index + 1 }))
   const totalInputCount = micInputCount + directInputs.length
   const clickTrack = venue.id === 'crossroads'
+  const rehearsal = venue.id === 'rehearsal'
+  const rehearsalFloor = rehearsal ? venue.tiers[0] : null
+  const lineup = rehearsal ? musicianLineup(venue) : []
   const toPlan = (point: Point2) => roomToPlan(point, placement)
   const outline = clickTrack ? roomOutline.map(toPlan) : null
-  const bounds = outline ? pointBounds(outline) : null
+  const bounds = outline ? pointBounds(outline) : rehearsalFloor ? {
+    minX: -rehearsalFloor.width / 2,
+    maxX: rehearsalFloor.width / 2,
+    minZ: rehearsalFloor.z - rehearsalFloor.depth / 2,
+    maxZ: rehearsalFloor.z + rehearsalFloor.depth / 2,
+  } : null
   const viewBox = bounds
     ? `${bounds.minX - 5} ${bounds.minZ - 3} ${bounds.maxX - bounds.minX + 10} ${bounds.maxZ - bounds.minZ + 6}`
     : '-35 -83 73 48'
@@ -122,11 +130,11 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
             onChange={(event) => onLayerChange('musicians', event.currentTarget.checked)} />
           Musicians
         </label>
-        <label>
+        {!rehearsal && <label>
           <input type="checkbox" checked={layers.microphones} aria-controls="stage-plan-drawing"
             onChange={(event) => onLayerChange('microphones', event.currentTarget.checked)} />
           Mics &amp; DI
-        </label>
+        </label>}
         {clickTrack && <label>
           <input type="checkbox" checked={layers.clickWiring} aria-controls="stage-plan-drawing"
             onChange={(event) => onLayerChange('clickWiring', event.currentTarget.checked)} />
@@ -137,11 +145,11 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
             onChange={(event) => onLayerChange('power', event.currentTarget.checked)} />
           Amp power
         </label>}
-        <label>
+        {!rehearsal && <label>
           <input type="checkbox" checked={layers.cameras} aria-controls="stage-plan-drawing"
             onChange={(event) => onLayerChange('cameras', event.currentTarget.checked)} />
           Cameras
-        </label>
+        </label>}
       </div>
       <div className="stage-production">
       <div className="stage-production-map">
@@ -151,7 +159,10 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
               fill="#eef1eb" stroke="#526559" strokeWidth=".15">
               <title>Community room walls</title>
             </polygon>
-          ) : <path d={venue.planOutline} fill="#eef1eb" stroke="#526559" strokeWidth=".15" />}
+          ) : <path d={venue.planOutline} fill="#eef1eb" stroke="#526559" strokeWidth=".15"
+            strokeDasharray={rehearsal ? '.6 .4' : undefined}>
+            {rehearsal && <title>Provisional floor outline</title>}
+          </path>}
           {clickTrack && roomExitBands.map((band) => {
             const corners = [
               { x: band.x - band.width / 2, z: band.z - band.depth / 2 },
@@ -259,17 +270,19 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
             </g>
           ))}
           {layers.musicians && items.filter((item) => item.kind === 'chair').map((item, index) => (
-            <g key={index} data-stage-layer="musicians" transform={`translate(${item.x} ${item.z}) rotate(${-item.yaw * 180 / Math.PI})`}>
-              <title>{item.name}</title>
-              <rect x="-.725" y="-.7" width="1.45" height="1.4" rx=".15" fill={item.color} stroke="#35463b" strokeWidth=".07" />
-              <path d="M-.72 .62H.72" stroke="#233b2b" strokeWidth=".2" />
+            <g key={index} data-stage-layer="musicians" transform={`translate(${item.x} ${item.z}) rotate(${-item.yaw * 180 / Math.PI})`}
+              opacity={item.tentative ? 0.45 : undefined}>
+              <title>{item.tentative ? `${item.name} (hoped for, not yet confirmed)` : item.name}</title>
+              <rect x="-.725" y="-.7" width="1.45" height="1.4" rx=".15" fill={item.color} stroke="#35463b" strokeWidth=".07"
+                strokeDasharray={item.tentative ? '.22 .14' : undefined} />
+              <path d="M-.72 .62H.72" stroke="#233b2b" strokeWidth=".2" strokeDasharray={item.tentative ? '.22 .14' : undefined} />
               <path d="M0 -.3V-.95M-.2 -.75L0 -.95L.2 -.75" fill="none" stroke="#fff" strokeWidth=".09" />
             </g>
           ))}
           {venue.schematic && layers.musicians && items.filter((item) => item.kind === 'musicStand').map((item, index) => (
             <g key={index} data-stage-layer="musicians" transform={`translate(${item.x} ${item.z}) rotate(${-item.yaw * 180 / Math.PI})`}>
               <title>{item.name}</title>
-              <path d="M-.7 0H.7" stroke="#233b2b" strokeWidth=".15" />
+              <path d="M-.7 0H.7" stroke="#233b2b" strokeWidth=".15" strokeDasharray={item.tentative ? '.22 .14' : undefined} />
             </g>
           ))}
           {layers.microphones && microphones.map((item, index) => (
@@ -377,11 +390,33 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
               ))}
             </g>
           )}
+          {rehearsalFloor && <g fontSize=".9" fill="#526559" textAnchor="middle">
+            <text x={-rehearsalFloor.width / 3} y={rehearsalFloor.z + rehearsalFloor.depth / 2 + 2}>STAGE RIGHT</text>
+            <text x={rehearsalFloor.width / 3} y={rehearsalFloor.z + rehearsalFloor.depth / 2 + 2}>STAGE LEFT</text>
+          </g>}
           <text x={bounds ? (bounds.minX + bounds.maxX) / 2 : 0} y={bounds ? bounds.maxZ + 2 : -37}
-            textAnchor="middle" fontSize="1" fill="#526559">DOWNSTAGE / AUDIENCE</text>
+            textAnchor="middle" fontSize="1" fill="#526559">{rehearsal ? 'CONDUCTOR SIDE' : 'DOWNSTAGE / AUDIENCE'}</text>
         </svg>
       </div>
-      {venue.schematic ? (
+      {rehearsal ? (
+        <aside className="stage-input-list" aria-label="Rehearsal orchestra lineup">
+          <header className="stage-input-header">
+            <h2>Orchestra lineup <span>{lineup.reduce((total, { count }) => total + count, 0)}</span></h2>
+            <p>Plus harp, timpani and percussion</p>
+          </header>
+          <ol tabIndex={0} aria-label="Players by orchestra section">
+            {lineup.map(({ section, count, tentative }) => (
+              <li key={section}>
+                <strong>{count}</strong>
+                <span aria-hidden="true" className="stage-lineup-swatch"
+                  style={{ backgroundColor: items.find(({ name, kind }) => name === section && kind === 'chair')?.color }} />
+                <span>{section}{tentative > 0 && <em className="stage-lineup-hoped"> +{tentative} hoped</em>}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="stage-input-reserved">Draft layout. Room dimensions and clearances are not yet confirmed.</p>
+        </aside>
+      ) : venue.schematic ? (
         <aside className="stage-input-list" aria-label="Proposed microphone and DI input list">
           <header className="stage-input-header">
             <h2>{directInputs.length ? 'Inputs' : 'Mic inputs'} <span>{totalInputCount}</span></h2>

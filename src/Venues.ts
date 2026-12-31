@@ -1,4 +1,4 @@
-export type VenueId = 'meydenbauer' | 'crossroads'
+export type VenueId = 'meydenbauer' | 'crossroads' | 'rehearsal'
 export type OrchestraSection = 'First violins' | 'Second violins' | 'Violas' | 'Cellos'
   | 'Basses' | 'Flutes' | 'Oboes' | 'Clarinets' | 'Bassoons' | 'Horns'
   | 'Trumpets' | 'Trombones' | 'Tuba'
@@ -27,6 +27,8 @@ export type MusicianDesk = {
   yaw?: number
   // Numbers the desk's chairs in reverse, for example to seat the stand partner (player 2) on the inside.
   reverseSeatNumbers?: boolean
+  // Seats we hope to fill but have no players for yet. They are drawn but not in the headcount.
+  tentative?: boolean
 } & DeskPlayers
 export type VenueDefinition = {
   id: VenueId
@@ -36,6 +38,7 @@ export type VenueDefinition = {
   schematic: boolean
   tiers: StageTier[]
   planOutline: string
+  conductor?: { x: number; z: number }
   musicianRows: MusicianRow[]
   musicianGroups: MusicianGroup[]
   musicianDesks: MusicianDesk[]
@@ -45,23 +48,26 @@ export type VenueDefinition = {
   audioHub?: { x: number; z: number; width: number; depth: number }
   // Floor DI boxes for instruments with a line output, each taking one console input.
   directInputs?: { name: string; label: string; x: number; z: number }[]
-  percussion: {
-    instrument: 'Triangle' | 'Mark tree' | 'Bass drum' | 'Crash cymbals' | 'Suspended cymbal'
+  percussion: ({
     x: number
     z: number
     yaw?: number
-  }[]
+  } & (
+    | { instrument: 'Triangle' | 'Mark tree' | 'Bass drum' | 'Crash cymbals' | 'Suspended cymbal'
+      | 'Snare drum' | 'Tam-tam' | 'Auxiliary percussion table' }
+    | { instrument: 'Timpani'; diameterInches: number }
+  ))[]
 }
 
 // Floor space a seated double bass occupies, in feet relative to the stool:
 // centered ahead of the player and slightly to their left, including endpin and bowing room.
 export const doubleBassSpace = { forward: 1.2, right: -0.2, width: 2.4, depth: 1.5 }
+export const stageConductor = { x: 0, z: -44 }
 
 // The suspended cymbal pivots the L: small instruments across the front,
 // then bass drum and crash cymbals extending rearward on the player's left.
-const crossroadsConductor = { x: 0, z: -44 }
 const crossroadsPercussionSetup = (player: { x: number; z: number }): VenueDefinition['percussion'] => {
-  const yaw = Math.atan2(player.x - crossroadsConductor.x, player.z - crossroadsConductor.z)
+  const yaw = Math.atan2(player.x - stageConductor.x, player.z - stageConductor.z)
   const mark = (forward: number, left: number) => ({
     x: player.x - Math.sin(yaw) * forward + Math.cos(yaw) * -left,
     z: player.z - Math.cos(yaw) * forward - Math.sin(yaw) * -left,
@@ -77,7 +83,7 @@ const crossroadsPercussionSetup = (player: { x: number; z: number }): VenueDefin
 }
 // Turns a grand piano so its tail points at the conductor and the pianist faces them.
 const pianoFacingConductor = (x: number, z: number) => ({
-  x, z, yaw: Math.atan2(crossroadsConductor.x - x, crossroadsConductor.z - z),
+  x, z, yaw: Math.atan2(stageConductor.x - x, stageConductor.z - z),
 })
 
 // Align the tuba stand's player-right edge with the horn stands and equalize the clear seat-edge gaps.
@@ -88,6 +94,47 @@ const crossroadsTrumpetRotation: RowRotation = {
   pivotX: crossroadsBrassPosition.x,
   pivotZ: crossroadsBrassPosition.z,
 }
+
+// The floor is a drawing extent, not a measured room boundary.
+const rehearsalFloor = { width: 52, depth: 46, height: 0.25, z: -60 }
+const rehearsalFront = rehearsalFloor.z + rehearsalFloor.depth / 2
+type RehearsalDesk = [section: OrchestraSection, players?: DeskPlayers['players'], tentative?: true]
+// Each string row is a U: straight back from the front edge at the row's across distance, then
+// a true half circle around the conductor, reaching the given depth on the center line.
+export type RehearsalArc = { across: number; deep: number }
+export const rehearsalStringArcs: RehearsalArc[] = [0, 1, 2, 3, 4]
+  .map((index) => ({ across: 5.5 + index * 4, deep: 9.5 + index * 4.5 }))
+const rehearsalArcCenter = ({ across, deep }: RehearsalArc) => deep - across
+// A point on a row, a given distance along it from the front edge, facing the circle's center.
+const rehearsalArcAlong = (arc: RehearsalArc, side: -1 | 1, along: number) => {
+  const center = rehearsalArcCenter(arc)
+  if (along <= center) return { x: side * arc.across, z: rehearsalFront - along, yaw: side * Math.PI / 2 }
+  const turn = (along - center) / arc.across
+  return {
+    x: side * arc.across * Math.cos(turn),
+    z: rehearsalFront - center - arc.across * Math.sin(turn),
+    yaw: side * (Math.PI / 2 + turn),
+  }
+}
+// Each side starts with a desk flush to the front edge, facing across the stage. The rest
+// spread evenly along the row toward the center line, up to a comfortable maximum gap.
+const rehearsalFlushEdge = 0.375
+const rehearsalMaxDeskGap = 3
+const rehearsalCenterAisle = 1.5
+const rehearsalDeskHalfWidth = (players: DeskPlayers['players']) => (players === 2 ? 1.4 : 0) + 0.725
+const rehearsalDeskArc = (arc: RehearsalArc, left: RehearsalDesk[], right: RehearsalDesk[]): MusicianDesk[] =>
+  ([[-1, left], [1, right]] as const).flatMap(([side, desks]) => {
+    const halves = desks.map(([, players = 2]) => rehearsalDeskHalfWidth(players))
+    // Distances below are measured along the row from the front edge.
+    const available = rehearsalArcCenter(arc) + arc.across * Math.PI / 2 - rehearsalCenterAisle - rehearsalFlushEdge
+    const occupied = halves.reduce((total, half) => total + 2 * half, 0)
+    const gap = desks.length > 1 ? Math.min(rehearsalMaxDeskGap, (available - occupied) / (desks.length - 1)) : 0
+    let along = rehearsalFlushEdge - gap
+    return desks.map(([section, players = 2, tentative], index): MusicianDesk => {
+      along += gap + (index > 0 ? halves[index - 1] : 0) + halves[index]
+      return { ...rehearsalArcAlong(arc, side, along), section, players, ...(tentative && { tentative }) }
+    })
+  })
 
 export const venues: Record<VenueId, VenueDefinition> = {
   meydenbauer: {
@@ -159,6 +206,70 @@ export const venues: Record<VenueId, VenueDefinition> = {
     grandPianos: [{ x: -18, z: -45 }],
     harps: [{ x: -12.7, z: -51.5 }],
     percussion: crossroadsPercussionSetup({ x: -15, z: -62.5 }),
+  },
+  rehearsal: {
+    id: 'rehearsal',
+    name: 'Rehearsal Room',
+    audience: false,
+    pieceScenes: false,
+    schematic: true,
+    tiers: [rehearsalFloor],
+    planOutline: `M${-rehearsalFloor.width / 2} ${rehearsalFloor.z - rehearsalFloor.depth / 2}h${rehearsalFloor.width}v${rehearsalFloor.depth}h${-rehearsalFloor.width}Z`,
+    conductor: { x: 0, z: rehearsalFront - 2 },
+    musicianDesks: [
+      // Desks list from the outside in on each side of the conductor.
+      ...rehearsalDeskArc(rehearsalStringArcs[0], [['First violins'], ['Cellos']], [['Second violins'], ['Violas']]),
+      ...rehearsalDeskArc(rehearsalStringArcs[1],
+        [['First violins'], ['Cellos'], ['Cellos']],
+        [['Second violins'], ['Violas'], ['Violas']]),
+      ...rehearsalDeskArc(rehearsalStringArcs[2],
+        [['First violins'], ['First violins'], ['Cellos'], ['Cellos']],
+        [['Second violins'], ['Second violins'], ['Second violins'], ['Violas', 2, true]]),
+      ...rehearsalDeskArc(rehearsalStringArcs[3],
+        [['First violins'], ['First violins'], ['First violins']],
+        [['Second violins'], ['Second violins', 1]]),
+      ...rehearsalDeskArc(rehearsalStringArcs[4], [['First violins']], [['Second violins']]),
+    ],
+    musicianRows: [
+      // The basses continue row 5 after its flush first-violin desk, measured along the arc
+      // from the front edge in the same way as the desks. They sit on a parallel curve just
+      // outside the row, leaving room for the instruments ahead of the fourth row.
+      ...[7.25, 11, 14.75, 18.5].map((along): MusicianRow => {
+        const { across, deep } = rehearsalStringArcs[4]
+        const { x, z } = rehearsalArcAlong({ across: across + 0.75, deep: deep + 0.75 }, -1, along)
+        return { section: 'Basses', xs: [x], z, faceConductor: true }
+      }),
+      // List principals first. The two pairs straddle the conductor's center line.
+      // Winds start just behind the deepest inner strings; the brass and timpani follow at row spacing.
+      { section: 'Flutes', xs: [-1.5, -4.5, -7.5, -10.5, -13.5, -16.5, -19.5], z: -60.5 },
+      { section: 'Oboes', xs: [1.5, 4.5, 7.5], z: -60.5 },
+      { section: 'Clarinets', xs: [-1.5, -4.5, -7.5, -10.5, -13.5, -16.5], z: -65 },
+      { section: 'Bassoons', xs: [1.5, 4.5, 7.5], z: -65 },
+      // Brass keep the winds' 3 ft spacing in one front row, principals listed first: horns, then
+      // trumpets and trombones meeting at their principals, then tuba. The other horns fill the gaps behind.
+      // The brass sit half a chair stage left of the winds, so their bells point between wind players.
+      { section: 'Horns', xs: [-9, -12, -15, -18], z: -69.5 },
+      { section: 'Horns', xs: [-10.5, -13.5, -16.5], z: -74 },
+      { section: 'Trumpets', xs: [6, 3, 0, -3, -6], z: -69.5 },
+      { section: 'Trombones', xs: [9, 12, 15, 18], z: -69.5 },
+      { section: 'Tuba', xs: [21], z: -69.5 },
+    ],
+    musicianGroups: [],
+    grandPianos: [],
+    // Stage left, beside the third-row second violins.
+    harps: [{ x: 15.5, z: -52 }],
+    percussion: [
+      { instrument: 'Timpani', diameterInches: 32, x: 4.5, z: -75.9, yaw: Math.PI },
+      { instrument: 'Timpani', diameterInches: 29, x: 1.5, z: -75, yaw: Math.PI },
+      { instrument: 'Timpani', diameterInches: 26, x: -1.5, z: -75, yaw: Math.PI },
+      { instrument: 'Timpani', diameterInches: 23, x: -4.5, z: -75.9, yaw: Math.PI },
+      // The rest of the percussion continues stage left of the timpani, behind the trombones and tuba.
+      { instrument: 'Snare drum', x: 8.5, z: -75.5, yaw: Math.PI },
+      { instrument: 'Bass drum', x: 11.5, z: -75.5, yaw: Math.PI },
+      { instrument: 'Crash cymbals', x: 14.5, z: -75.5, yaw: Math.PI },
+      { instrument: 'Tam-tam', x: 17.75, z: -75.5, yaw: Math.PI },
+      { instrument: 'Auxiliary percussion table', x: 20.75, z: -75.5, yaw: Math.PI },
+    ],
   },
 }
 
@@ -238,14 +349,21 @@ export const musicianGroupSeats = ({ x, z, angle, members }: MusicianGroup) => m
 }))
 
 export const musicianLineup = (venue: VenueDefinition) => {
-  const counts = new Map<OrchestraSection, number>()
-  venue.musicianDesks.forEach((desk) => counts.set(desk.section, (counts.get(desk.section) ?? 0) + desk.players))
-  venue.musicianRows.forEach((row) => counts.set(row.section, (counts.get(row.section) ?? 0) + row.xs.length))
-  venue.musicianGroups.forEach((group) => group.members.forEach(({ section }) =>
-    counts.set(section, (counts.get(section) ?? 0) + 1),
-  ))
-  return Array.from(counts, ([section, count]) => ({ section, count }))
+  const counts = new Map<OrchestraSection, { count: number; tentative: number }>()
+  const add = (section: OrchestraSection, players: number, tentative = false) => {
+    const entry = counts.get(section) ?? { count: 0, tentative: 0 }
+    entry[tentative ? 'tentative' : 'count'] += players
+    counts.set(section, entry)
+  }
+  venue.musicianDesks.forEach((desk) => add(desk.section, desk.players, desk.tentative))
+  venue.musicianRows.forEach((row) => add(row.section, row.xs.length))
+  venue.musicianGroups.forEach((group) => group.members.forEach(({ section }) => add(section, 1)))
+  return Array.from(counts, ([section, entry]) => ({ section, ...entry }))
 }
 
-export const venueFromSearch = (search: string): VenueId =>
-  new URLSearchParams(search).get('venue') === 'crossroads' ? 'crossroads' : 'meydenbauer'
+export const isVenueId = (id: string | null): id is VenueId => id !== null && Object.hasOwn(venues, id)
+
+export const venueFromSearch = (search: string): VenueId => {
+  const id = new URLSearchParams(search).get('venue')
+  return isVenueId(id) ? id : 'meydenbauer'
+}

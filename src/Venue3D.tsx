@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import SceneSelector, { type StageScene } from './StageScenes'
-import { crossroadsCompact, doubleBassSpace, musicianGroupSeats, musicianRowSeats, stringDeskChairPositions, venues, type VenueDefinition } from './Venues'
+import { crossroadsCompact, doubleBassSpace, musicianGroupSeats, musicianRowSeats, stageConductor, stringDeskChairPositions, venues, type VenueDefinition } from './Venues'
 import { applyRoomLightmapLevel, attachRoomLightmap } from './RoomLighting'
 import { aimCamera, computeFlightMovement, flightNavigationKeys, lookDragThreshold } from './FlightNavigation'
 import {
@@ -150,7 +150,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
   tiers.forEach((tier) => {
     const geometry = new THREE.BoxGeometry(tier.width, tier.height, tier.depth)
     const material = new THREE.MeshStandardMaterial({
-      color: venue.id === 'crossroads' ? 0xb58a5d : 0x343936,
+      color: venue.schematic ? 0xb58a5d : 0x343936,
       roughness: 0.88,
     })
     const platform = new THREE.Mesh(geometry, material)
@@ -241,10 +241,11 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
   })
   if (!venue.schematic) addRailing(-23.88, -79.88, 23.88, -79.88, 6)
 
-  const conductorPosition = new THREE.Vector3(0, venue.schematic ? tiers[0].height : 32 / 12, -44)
+  const { x: conductorX, z: conductorZ } = venue.conductor ?? stageConductor
+  const conductorPosition = new THREE.Vector3(conductorX, venue.schematic ? tiers[0].height : 32 / 12, conductorZ)
   const podiumMaterial = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 })
   const podiumBaseWidth = 1 / 0.3048
-  const podiumBaseHeight = venue.id === 'crossroads' ? 0 : 10.8 / 12
+  const podiumBaseHeight = venue.schematic ? 0 : 10.8 / 12
   const podiumTopWidth = 30 / 12
   const podiumTopHeight = 8 / 12
   const podiumWidth = podiumBaseHeight > 0 ? podiumBaseWidth : podiumTopWidth
@@ -255,7 +256,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     )
     podiumBase.name = 'Conductor podium base: 1 meter square, 10.8 inches tall'
     podiumBase.userData.planInfrastructure = true
-    podiumBase.position.set(0, conductorPosition.y + podiumBaseHeight / 2, conductorPosition.z)
+    podiumBase.position.set(conductorPosition.x, conductorPosition.y + podiumBaseHeight / 2, conductorPosition.z)
     podiumBase.receiveShadow = true
     podiumBase.castShadow = true
     stage.add(podiumBase)
@@ -267,7 +268,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
   podiumTop.name = 'Conductor podium upper layer: 30 inches square, 8 inches tall'
   podiumTop.userData.planInfrastructure = true
   podiumTop.position.set(
-    0,
+    conductorPosition.x,
     conductorPosition.y + podiumBaseHeight + podiumTopHeight / 2,
     conductorPosition.z,
   )
@@ -434,6 +435,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       chair.rotation.y = Math.PI
     }
     stage.add(chair)
+    return chair
   }
 
   const addStool = (
@@ -630,7 +632,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     )
   }
 
-  const addTimpani = (diameterInches: number, x: number, z: number, section: string, yaw = 0) => {
+  const addTimpani = (diameterInches: number, x: number, z: number, section: string, yaw = 0, stageHeight = 6) => {
     const radius = diameterInches / 24
     const timpano = new THREE.Group()
     timpano.name = `${diameterInches}-inch timpano`
@@ -692,7 +694,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     pedal.rotation.x = -0.12
     timpano.add(pedal)
 
-    timpano.position.set(x, 6, z)
+    timpano.position.set(x, stageHeight, z)
     timpano.rotation.y = yaw
     stage.add(timpano)
   }
@@ -756,7 +758,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     stage.add(drum)
   }
 
-  const addSnareDrum = (x: number, z: number, name = 'Snare drum') => {
+  const addSnareDrum = (x: number, z: number, name = 'Snare drum', stageHeight = 6) => {
     const snare = new THREE.Group()
     snare.name = name
     const shell = new THREE.Mesh(
@@ -782,7 +784,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     )
     stand.position.y = 1.2
     snare.add(stand)
-    snare.position.set(x, 6, z)
+    snare.position.set(x, stageHeight, z)
     stage.add(snare)
   }
 
@@ -825,7 +827,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     stage.add(cymbal)
   }
 
-  const addTamTam = (x: number, z: number) => {
+  const addTamTam = (x: number, z: number, stageHeight = 6, yaw = 0) => {
     const tamTam = new THREE.Group()
     tamTam.name = '20-inch tam-tam'
     const gong = new THREE.Mesh(
@@ -848,7 +850,8 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     const crossbar = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 0.08), percussionFrameMaterial)
     crossbar.position.y = 4.6
     tamTam.add(crossbar)
-    tamTam.position.set(x, 6, z)
+    tamTam.position.set(x, stageHeight, z)
+    tamTam.rotation.y = yaw
     stage.add(tamTam)
   }
 
@@ -1000,7 +1003,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     stage.add(toms)
   }
 
-  const addPercussionTable = (x: number, z: number, withBowls = false) => {
+  const addPercussionTable = (x: number, z: number, withBowls = false, stageHeight = 6, yaw = 0) => {
     const table = new THREE.Group()
     table.name = withBowls ? 'Banchan bowl percussion table' : 'Auxiliary percussion table'
     const top = new THREE.Mesh(
@@ -1053,7 +1056,8 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
         table.add(item)
       })
     }
-    table.position.set(x, 6, z)
+    table.position.set(x, stageHeight, z)
+    table.rotation.y = yaw
     stage.add(table)
   }
 
@@ -1210,16 +1214,17 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
 
   const addArcedStringDesk = (
     section: string, color: number, x: number, z: number, single = false,
-    principal = false, facingYaw?: number, setback = 0, stageHeight = 4,
+    principal = false, facingYaw?: number, setback = 0, stageHeight = 4, tentative = false,
   ) => {
     const yaw = facingYaw ?? Math.atan2(x - conductorPosition.x, z - conductorPosition.z)
     const deskZ = z - setback
     const positions = stringDeskChairPositions({ x, z: deskZ, players: single ? 1 : 2 }, yaw)
     positions.forEach((position) => {
-      addChair(section, color, position.x, stageHeight, position.z, false, yaw)
+      addChair(section, color, position.x, stageHeight, position.z, false, yaw).userData.tentative = tentative
     })
     const stand = addMusicStand(section, x, stageHeight, deskZ, yaw, single ? 1.6 : 1.35)
     stand.userData.principalDesk = principal
+    stand.userData.tentative = tentative
     if (single) stand.name = `${section} individual music stand`
   }
 
@@ -1419,15 +1424,17 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       })
       stage.add(hub)
     }
-    venue.musicianDesks.forEach(({ section, players, x, z, yaw }) =>
-      addArcedStringDesk(section, orchestraColors[section], x, z, players === 1, false, yaw, 0, height),
+    venue.musicianDesks.forEach(({ section, players, x, z, yaw, tentative }) =>
+      addArcedStringDesk(section, orchestraColors[section], x, z, players === 1, false, yaw, 0, height, tentative),
     )
     const trumpetRiserHeight = 5.4 / 12
     const trumpetRiserDepth = 1 / 0.3048
     const trumpetRiserSetback = 0.7
     // Floor stands sit just clear of the riser's front edge, raised to keep the players' reading height.
     const trumpetStandDistance = trumpetRiserSetback + trumpetRiserDepth / 2 + 0.55
-    const trumpetRow = venue.musicianRows.find(({ section }) => section === 'Trumpets')
+    const trumpetRow = venue.id === 'crossroads'
+      ? venue.musicianRows.find(({ section }) => section === 'Trumpets')
+      : undefined
     if (trumpetRow) {
       const trumpetSeats = musicianRowSeats(trumpetRow)
       const firstTrumpet = trumpetSeats[0]
@@ -1454,21 +1461,23 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       riser.add(riserDeck)
       stage.add(riser)
     }
-    const addMusicianSeat = (section: string, x: number, z: number, yaw: number, stageHeight = height) => {
+    const addMusicianSeat = (section: string, x: number, z: number, yaw: number, onTrumpetRiser = false) => {
+      const stageHeight = onTrumpetRiser ? height + trumpetRiserHeight : height
       if (section === 'Basses') {
         addStool(x, stageHeight, z, yaw)
         const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw))
         const right = new THREE.Vector3(-forward.z, 0, forward.x)
         const bassAt = (ahead: number, side: number) =>
           new THREE.Vector3(x, 0, z).addScaledVector(forward, ahead).addScaledVector(right, side)
-        // The stand sits ahead and to the player's right so the bass body and scroll stay clear.
-        const standOrigin = bassAt(0, 1.5)
+        // At Crossroads the stand sits ahead and to the player's right so the bass body and scroll
+        // stay clear. In the rehearsal room each bass reads from its own stand straight ahead.
+        const standOrigin = bassAt(0, venue.id === 'rehearsal' ? 0 : 1.5)
         const stand = addMusicStand(section, standOrigin.x, stageHeight, standOrigin.z, yaw, 2.6, 3.1)
         stand.name = `${section} individual music stand`
         return
       }
       addChair(section, orchestraColors[section], x, stageHeight, z, false, yaw)
-      const stand = section === 'Trumpets'
+      const stand = onTrumpetRiser
         ? addMusicStand(section, x, height, z, yaw, trumpetStandDistance, 2.55 + trumpetRiserHeight)
         : addMusicStand(section, x, stageHeight, z, yaw)
       stand.name = `${section} individual music stand`
@@ -1477,8 +1486,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       const { section, faceConductor = false } = row
       musicianRowSeats(row).forEach(({ x, z, yaw: rowYaw }) => {
         const yaw = faceConductor ? Math.atan2(x - conductorPosition.x, z - conductorPosition.z) : rowYaw
-        const seatHeight = section === 'Trumpets' ? height + trumpetRiserHeight : height
-        addMusicianSeat(section, x, z, yaw, seatHeight)
+        addMusicianSeat(section, x, z, yaw, row === trumpetRow)
       })
     })
     venue.musicianGroups.forEach((group) => musicianGroupSeats(group).forEach(({ section, x, z, yaw }) =>
@@ -1580,8 +1588,12 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       })
       stage.add(piano)
     })
-    venue.percussion.forEach(({ instrument, x, z, yaw = 0 }) => {
+    venue.percussion.forEach((item) => {
+      const { instrument, x, z, yaw = 0 } = item
       switch (instrument) {
+        case 'Timpani':
+          addTimpani(item.diameterInches, x, z, instrument, yaw, height)
+          break
         case 'Triangle':
         case 'Mark tree':
           addSmallPercussion(instrument, x, z, height, yaw)
@@ -1595,8 +1607,19 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
         case 'Suspended cymbal':
           addCymbalStand(instrument, x, z, height, yaw)
           break
+        case 'Snare drum':
+          addSnareDrum(x, z, instrument, height)
+          break
+        case 'Tam-tam':
+          addTamTam(x, z, height, yaw)
+          break
+        case 'Auxiliary percussion table':
+          addPercussionTable(x, z, false, height, yaw)
+          break
       }
     })
+    if (venue.id !== 'crossroads') return finalizeStage(stage, scene)
+
     const microphoneStandMaterial = new THREE.MeshStandardMaterial({
       color: 0x181d1b, metalness: 0.55, roughness: 0.4,
     })
@@ -2442,12 +2465,13 @@ const finalizeStage = (stage: THREE.Group, scene: StageScene) => {
       ? `${object.name} — ${active ? 'active' : 'parked / inactive'} in ${scene}`
       : originalSection
     object.userData.orchestraSection = section
+    const tentative = object.userData.tentative === true
     object.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return
       const cloneMaterial = (material: THREE.Material) => {
         if (!(material instanceof THREE.MeshStandardMaterial)) return material
         replacedMaterials.add(material)
-        const key = `${section}:${material.uuid}`
+        const key = `${section}:${material.uuid}:${tentative}`
         let clone = sectionMaterialsForHover.get(key)
         if (!clone) {
           clone = material.clone()
@@ -2457,6 +2481,11 @@ const finalizeStage = (stage: THREE.Group, scene: StageScene) => {
             clone.roughness = 0.9
             clone.transparent = false
             clone.opacity = 1
+          }
+          if (tentative) {
+            clone.transparent = true
+            clone.opacity = 0.35
+            clone.depthWrite = false
           }
           sectionMaterialsForHover.set(key, clone)
         }
@@ -2522,6 +2551,7 @@ export const createStagePlan = (scene: StageScene = 'barber', venue: VenueDefini
         separateRecorder: object.userData.roomAmbience === true,
         percussionActive: typeof object.userData.percussionActive === 'boolean'
           ? object.userData.percussionActive : null,
+        tentative: object.userData.tentative === true,
       }
     })
     return items
@@ -3114,10 +3144,18 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
 
       const overviewFov = 65
       const camera = new THREE.PerspectiveCamera(70, container.clientWidth / Math.max(1, container.clientHeight), 0.1, 400)
-      const overviewPosition = venue.schematic ? new THREE.Vector3(35, 28, -20) : new THREE.Vector3(45, 29, 75)
-      const overviewTarget = venue.schematic ? new THREE.Vector3(0, 2, -58) : new THREE.Vector3(0, 5, -10)
-      const birdsEyePosition = new THREE.Vector3(0, 29, -24)
-      const birdsEyeTarget = new THREE.Vector3(0, 4, -57.75)
+      const rehearsalFloor = venue.id === 'rehearsal' ? venue.tiers[0] : null
+      const overviewPosition = rehearsalFloor
+        ? new THREE.Vector3(rehearsalFloor.width * 0.75, rehearsalFloor.depth * 0.65,
+          rehearsalFloor.z + stageOffset + rehearsalFloor.depth * 0.77)
+        : venue.schematic ? new THREE.Vector3(35, 28, -20) : new THREE.Vector3(45, 29, 75)
+      const overviewTarget = rehearsalFloor
+        ? new THREE.Vector3(0, 2, rehearsalFloor.z + stageOffset)
+        : venue.schematic ? new THREE.Vector3(0, 2, -58) : new THREE.Vector3(0, 5, -10)
+      const birdsEyePosition = rehearsalFloor
+        ? new THREE.Vector3(0, rehearsalFloor.width * 0.9, rehearsalFloor.z + stageOffset + rehearsalFloor.depth * 0.34)
+        : new THREE.Vector3(0, 29, -24)
+      const birdsEyeTarget = rehearsalFloor ? overviewTarget : new THREE.Vector3(0, 4, -57.75)
       const frameStagePosition = (position: THREE.Vector3, target: THREE.Vector3) =>
         venue.schematic
           ? position.clone().sub(target).multiplyScalar(Math.max(1, 1 / camera.aspect)).add(target)
@@ -3705,7 +3743,9 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
       ) : (
         <>
           {venue.schematic && <p className="venue-schematic-note">
-            Schematic stage only; microphone positions and heights are proposed, and venue dimensions and seating are not confirmed.
+            {venue.id === 'rehearsal'
+              ? 'Draft layout. Room dimensions and clearances are not yet confirmed.'
+              : 'Schematic stage only; microphone positions and heights are proposed, and venue dimensions and seating are not confirmed.'}
           </p>}
           {hoveredSection && (
             <div className="venue-section-label" role="status">{hoveredSection}</div>
@@ -3723,7 +3763,9 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
             <div className="venue-help-popover" id={helpId}>
               <p>Drag to look around · Scroll to zoom · Shift-drag or right-drag to pan</p>
               <p>Click the scene, then WASD to fly · Q/E down/up · Shift faster</p>
-              <p>Click a chair for seat view or a camera for its framing.</p>
+              <p>{venue.id === 'rehearsal'
+                ? 'Click a chair for seat view.'
+                : 'Click a chair for seat view or a camera for its framing.'}</p>
               <p>Hover stage sections to identify them.</p>
             </div>
           </div>

@@ -14,11 +14,45 @@ Built with React, TypeScript, and Vite.
 
 ## Venues
 
-The **Venue** selector switches between **Meydenbauer** (the original venue)
-and **Crossroads Community Center**. Venue selection is included in the URL;
+The **Venue** selector switches between **Meydenbauer** (the original venue),
+**Crossroads Community Center**, and the **Rehearsal Room**. Venue selection is included in the URL;
 for example, `?venue=crossroads#/stage` and `?venue=crossroads#/3d` link directly
 to Crossroads. Existing Meydenbauer hash links remain valid. Switching venues
 does not discard Meydenbauer's audience settings or selected piece scene.
+
+The **Rehearsal Room** has a flat schematic layout in
+`?venue=rehearsal#/stage` and `?venue=rehearsal#/3d`. The string arcs open
+toward the front edge of the floor, just in front of the conductor's podium.
+The outermost desks sit flush with the front edge and face straight across the
+stage. The remaining desks spread evenly along each arc toward the center line,
+with up to 3 ft between desks.
+Each arc runs straight back from its flush desks, then turns as a true half
+circle around the conductor. Rows step out 4 ft across the stage and 4.5 ft
+back, so the front violin desks sit 5.5 ft to either side of the conductor. From the conductor's left: the first arc seats 2 first
+violins, 2 cellos, 2 violas, and 2 second violins; the second seats 2 first
+violins, 4 cellos, 4 violas, and 2 second violins; the third seats 4 first
+violins, 4 cellos closer to the center line, 2 violas, and 6 second violins.
+The third-row violas are a hoped-for desk, not yet in the headcount: the Stage
+view draws them dashed, the 3D view semi-transparent, and the lineup lists them
+as "+2 hoped". The fourth
+seats 6 first violins and 3 second violins (a pair at the outside, then a
+single). The fifth row seats 2 first violins at the stage-right end, then the
+four basses curving on just outside the same arc for instrument room, 3.75 ft
+apart so they reach no deeper than the third-row cellos, and 2 second violins
+on stage left.
+The principal flute and oboe flank the
+conductor's center line, with the principal clarinet and bassoon directly
+behind them. Winds and brass share 3 ft spacing across each row, with the
+brass shifted 1.5 ft stage left so their bells point between the wind players.
+The front
+brass row seats 4 horns, 5 trumpets, 4 trombones and tuba, from stage right to
+stage left; the other 3 horns sit in the gaps behind. The harp is on stage left,
+beside the third-row second violins,
+and a provisional four-drum timpani setup is centered at the back, curving
+around the player. Snare drum, bass drum, crash cymbals, tam-tam and an
+auxiliary table continue in a row stage left of the timpani. The Stage
+view shows 87 seats, plus harp, timpani and percussion. The floor outline is a drawing guide,
+not a measured room boundary; confirm the room and clearances before setup.
 
 Crossroads also has a **Click Wiring** tab at `?venue=crossroads#/wiring`.
 It is a subway-style connection schematic, not a stage-position drawing:
