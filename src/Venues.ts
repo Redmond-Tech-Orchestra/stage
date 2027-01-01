@@ -251,8 +251,8 @@ const redmondChairBack = 0.72
 const redmondWallClearance = 0.5
 const redmondOuterAcross = redmondHall.prosceniumHalfWidth - redmondChairBack - redmondWallClearance
 // Rows 1 to 4 are shallower than the rehearsal room's, bringing the inner strings closer to the
-// conductor and turned more toward them: 1.5 ft for the first row and 1 ft for the next three.
-const redmondRowPullIn = [1.5, 1, 1, 1, 0]
+// conductor and turned more toward them: 1.25 ft for the first row and 1 ft for the next three.
+const redmondRowPullIn = [1.25, 1, 1, 1, 0]
 export const redmondStringArcs: RehearsalArc[] = [0, 1, 2, 3, 4].map((index) => ({
   across: 5.5 + index * (redmondOuterAcross - 5.5) / 4,
   deep: 9.5 + index * 4.5 - redmondRowPullIn[index],

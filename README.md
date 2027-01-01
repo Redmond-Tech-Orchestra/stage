@@ -65,7 +65,7 @@ Room's string layout with tighter rows. The strings' front line is 1 ft
 upstage of the pit-lift seam, with the conductor 2 ft behind it, and the flush
 outside violin desks stand in one line across the stage. The rows step out
 slightly less than 4 ft, leaving 6 in between the fifth-row violins' chair
-backs and the proscenium walls. Rows 1 to 4 are shallower (1.5 ft for the first
+backs and the proscenium walls. Rows 1 to 4 are shallower (1.25 ft for the first
 row, 1 ft for the next three), each row's center seam is one regular desk gap
 rather than a fixed aisle, and the fourth row's desks pack toward its outside
 ends with 2 ft between them. The basses step 3.5 ft so they reach no deeper
