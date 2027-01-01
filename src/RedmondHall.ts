@@ -37,12 +37,40 @@ export const redmondHall = {
   sideStripFrontZ: atForward(fitted.sideStrip),
   cycEdge: { x: scale(5.564), z: atForward(fitted.cycEdge) },
   cycCenterZ: atForward(fitted.cycCenter),
-  // Rough heights above the stage deck; the house floor is a guess.
+  // Rough heights above the stage deck. The front-row seat tops sit level with the deck in the
+  // audience photo, which agrees with a 3 ft drop to the house floor.
   houseCeiling: 28,
   flyCeiling: 45,
   houseFloorDrop: 3,
-  houseRearZ: 20,
+  // The back wall, placed so the booth's three-pane window is about 16 ft wide.
+  houseRearZ: 26,
 }
+
+// The house, fitted from the audience photo's rays. Distances rest on a 21 in seat width and a 3 ft
+// row pitch, so expect roughly 10% error. Heights are above the stage deck.
+export const redmondHouse = {
+  // The side walls splay out from the side strips: the 360 puts the stage-right wall's base at
+  // about (-27.9, -34.1) and (-31.9, -22.1).
+  wallSplay: 0.336,
+  // Seat-top envelope along the house: flat floor past the lift, the front block's seat backs
+  // rising to the cross aisle, the aisle's front wall, then the steeper rear block to the back wall.
+  seatingProfile: [
+    { z: -24, height: -3 },
+    { z: -24, height: -0.4 },
+    { z: -2, height: 2.5 },
+    { z: 0, height: 2.5 },
+    { z: 0, height: 5.15 },
+    { z: 3, height: 5.8 },
+    { z: 23, height: 11.1 },
+    { z: 26, height: 11.2 },
+  ],
+  // Side galleries along both walls, from the proscenium to about the cross aisle.
+  gallery: { depth: 5, underside: 16.5, railTop: 20, endZ: 10 },
+  boothWindow: { halfWidth: 8, bottom: 13.7, top: 17.5 },
+}
+
+export const redmondHouseHalfWidth = (z: number) =>
+  redmondHall.houseHalfWidth + redmondHouse.wallSplay * Math.max(0, z - redmondHall.sideStripFrontZ)
 
 // The fitted 360 camera, yawed a degree toward stage right.
 export const redmondPanorama = {
@@ -53,6 +81,23 @@ export const redmondPanorama = {
   yaw: -0.96,
   pitch: 0.02,
   roll: -0.09,
+}
+
+// The listing's audience photo: an ultra-wide phone shot from the stage looking out at the house,
+// about 3 ft upstage of the tripod at eye height. Fitted to the 360's floor tape and seam lines
+// (about 2 px RMS) and to SIFT matches on the seating and booth. The angles use the panorama's
+// convention, so yaw 180 faces the house; focal is in pixels of the 889 by 500 image.
+export const redmondAudiencePhoto = {
+  file: 'redmond-pac-house.jpg',
+  x: -0.098,
+  y: 5.802,
+  z: -53.213,
+  yaw: 179.877,
+  pitch: -4.408,
+  roll: -0.378,
+  width: 889,
+  height: 500,
+  focal: 342.5,
 }
 
 // Circle through a sagitta: chord half-width, apex z and the z at the chord's ends.
