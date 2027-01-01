@@ -15,7 +15,7 @@ Built with React, TypeScript, and Vite.
 ## Venues
 
 The **Venue** selector switches between **Meydenbauer** (the original venue),
-**Crossroads Community Center**, and the **Rehearsal Room**. Venue selection is included in the URL;
+**Crossroads Community Center**, the **Rehearsal Room** and **Redmond High School**. Venue selection is included in the URL;
 for example, `?venue=crossroads#/stage` and `?venue=crossroads#/3d` link directly
 to Crossroads. Existing Meydenbauer hash links remain valid. Switching venues
 does not discard Meydenbauer's audience settings or selected piece scene.
@@ -53,6 +53,23 @@ around the player. Snare drum, bass drum, crash cymbals, tam-tam and an
 auxiliary table continue in a row stage left of the timpani. The Stage
 view shows 87 seats, plus harp, timpani and percussion. The floor outline is a drawing guide,
 not a measured room boundary; confirm the room and clearances before setup.
+
+**Redmond High School** (`?venue=redmond#/stage` and `?venue=redmond#/3d`)
+seats the same orchestra and arc pattern on the Performing Arts Center stage.
+The stage was fitted from the 360° photo on the venue's Facilitron listing,
+scaled by a 7 ft door and the lectern to a lens height of about 4.05 ft, so
+dimensions are roughly ±5%. The plan shows the 44 ft proscenium opening, its
+side walls, the wings behind them, the cyclorama and the raised pit lift. The
+header height, wing extents and house are estimates. It uses the Rehearsal
+Room's string layout and spacing. The strings' front line is the pit-lift seam,
+with the conductor 2 ft behind it, so the flush outside violin desks stand in
+one line just downstage of the proscenium. The rows step out slightly less than
+4 ft, so the fifth-row violins' chair backs sit an inch inside the proscenium
+walls. The basses start a little further along the fifth row to clear the
+stage-right wall, 3.5 ft apart, and reach no deeper than the third-row cellos.
+The winds, brass, harp and percussion are where they are in the Rehearsal Room.
+The 360° photo (`public/redmond/redmond-pac-360.jpg`) is from the Facilitron
+listing; confirm redistribution rights before publishing it.
 
 Crossroads also has a **Click Wiring** tab at `?venue=crossroads#/wiring`.
 It is a subway-style connection schematic, not a stage-position drawing:

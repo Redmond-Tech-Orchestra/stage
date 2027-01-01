@@ -1888,6 +1888,52 @@ test('Rehearsal Room renders the requested string arcs and centered winds on one
   }
 })
 
+test('Redmond High School seats the rehearsal arcs between the proscenium walls', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
+  try {
+    const { createStagePlan } =
+      await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
+    const { default: StagePlan } =
+      await server.ssrLoadModule('/src/StagePlan.tsx') as typeof import('../src/StagePlan.tsx')
+    const { pointInOutline, redmondHall } =
+      await server.ssrLoadModule('/src/RedmondHall.ts') as typeof import('../src/RedmondHall.ts')
+    const venue = venues.redmond
+    assert.deepEqual(musicianLineup(venue), musicianLineup(venues.rehearsal), 'both arc venues seat the same orchestra')
+    assert.deepEqual(venue.conductor, { x: 0, z: redmondHall.seamZ - 2 }, 'the conductor stands 2 ft behind the seam, as in the rehearsal room')
+
+    // The flush outside violin desks stand in one line across the stage, facing across it.
+    const outside = venue.musicianDesks.filter(({ yaw }) => Math.abs(Math.abs(yaw!) - Math.PI / 2) < 1e-9)
+    assert.deepEqual(outside.map(({ section }) => section).toSorted(),
+      [...Array(5).fill('First violins'), ...Array(5).fill('Second violins')])
+    assert.ok(outside.every(({ z }) => Math.abs(z - outside[0].z) < 1e-9))
+
+    const plan = createStagePlan('barber', venue)
+    const offStage = plan.filter(({ centerX, centerZ, width, depth }) => [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+      .some(([sx, sz]) => !pointInOutline({ x: centerX + sx * width / 2, z: centerZ + sz * depth / 2 })))
+    assert.deepEqual(offStage.map(({ name }) => name), [], 'everything fits on the stage outline')
+    // The fifth row's chair backs sit just inside the proscenium walls, beside their downstage faces.
+    const wallFront = redmondHall.prosceniumZ + redmondHall.prosceniumDepth
+    const fifthRow = plan.filter(({ kind, name }) => kind === 'chair' && /violins/.test(name))
+      .filter(({ centerX, width }) => Math.abs(centerX) + width / 2 > redmondHall.prosceniumHalfWidth - 0.1)
+    assert.equal(fifthRow.length, 4)
+    assert.ok(fifthRow.every(({ centerX, width }) => Math.abs(centerX) + width / 2 <= redmondHall.prosceniumHalfWidth))
+    assert.ok(fifthRow.some(({ centerZ, depth }) => centerZ - depth / 2 < wallFront), 'a fifth-row chair is beside the wall')
+    const chairs = plan.filter(({ kind }) => kind === 'chair')
+    const deepest = (name: string) => Math.min(...chairs.filter((chair) => chair.name === name).map(({ z }) => z))
+    assert.ok(deepest('Basses') >= deepest('Cellos'), 'the basses reach no deeper than the third-row cellos')
+
+
+    const render = (shown: typeof venue) => renderToStaticMarkup(createElement(StagePlan, {
+      scene: 'barber', venue: shown, onLayerChange: () => {},
+      layers: { musicians: true, microphones: true, clickWiring: true, power: true, cameras: true },
+    }))
+    assert.match(render(venue), /data-hall-walls="redmond"/)
+    assert.doesNotMatch(render(venues.rehearsal), /data-hall-walls/, 'the rehearsal room keeps its plain floor')
+  } finally {
+    await server.close()
+  }
+})
+
 test('venue URLs preserve old links and handle other query parameters', () => {
   assert.equal(venueFromSearch(''), 'meydenbauer')
   assert.equal(venueFromSearch('?venue=crossroads'), 'crossroads')

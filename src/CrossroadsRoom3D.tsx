@@ -7,9 +7,10 @@ import { createRoomOrchestra, disposeObject, roomOrchestraBounds } from './Venue
 import {
   brassCamera, brassCameraFrame, cameraLabels, cameraViewportFov, ceilingHeightAt, communityRoom,
   isBrassObject, mainCamera, mainCameraFrame, panoramas, tableCamera, tableCameraFrame,
-  roomCeiling, roomExitBands, roomFacing, roomOutline, roomOverview, roomToOpticalMatrix, videoAspect,
+  roomCeiling, roomExitBands, roomFacing, roomOutline, roomOverview, videoAspect,
   type Point2, type RoomComparison, type RoomView,
 } from './CrossroadsRoom'
+import { createPanoramaMaterial } from './PanoramaProjection'
 
 const roomLines = (points: THREE.Vector3[], color: number) => new THREE.LineSegments(
   new THREE.BufferGeometry().setFromPoints(points),
@@ -99,41 +100,6 @@ const addExitBands = (scene: THREE.Scene) => {
   roomExitBands.forEach(({ width, depth, x, z }) => band(width, depth, x, z))
 }
 
-const projectionVertex = /* glsl */ `
-varying vec3 vWorld;
-void main() {
-  vec4 world = modelMatrix * vec4(position, 1.0);
-  vWorld = world.xyz;
-  gl_Position = projectionMatrix * viewMatrix * world;
-}`
-
-// Projects the equirectangular photo from the fitted tripod onto proxy surfaces.
-// Mirrors panoramaUV() in CrossroadsRoom.ts; the image is loaded with flipY, so t = 1 - v.
-const projectionFragment = /* glsl */ `
-#define PI 3.141592653589793
-uniform sampler2D map;
-uniform float hasMap;
-uniform vec3 tripod;
-uniform mat3 roomToOptical;
-varying vec3 vWorld;
-void main() {
-  vec3 dir = normalize(vWorld - tripod);
-  vec3 optical = roomToOptical * dir;
-  float u = atan(optical.x, optical.z) / (2.0 * PI) + 0.5;
-  float v = 0.5 - asin(clamp(optical.y, -1.0, 1.0)) / PI;
-  vec2 uv = vec2(u, 1.0 - v);
-  // Use seam-free derivatives so mip selection does not draw a line at u = 0 / 1.
-  vec2 dx = dFdx(uv);
-  vec2 dy = dFdy(uv);
-  float shifted = fract(u + 0.5);
-  float sdx = dFdx(shifted);
-  float sdy = dFdy(shifted);
-  if (abs(sdx) + abs(sdy) < abs(dx.x) + abs(dy.x)) { dx.x = sdx; dy.x = sdy; }
-  vec4 color = hasMap > 0.5 ? textureGrad(map, uv, dx, dy) : vec4(0.55, 0.55, 0.55, 1.0);
-  gl_FragColor = vec4(color.rgb, 1.0);
-  #include <colorspace_fragment>
-}`
-
 // Splits the floor outline at the ceiling valley so each half lifts onto one roof plane.
 const clipOutline = (keepRear: boolean) => {
   const valley = -roomCeiling.valleyFromRear
@@ -161,19 +127,7 @@ const triangles = (positions: number[]) => {
 // estimated butterfly ceiling, so walls nearest an outside camera are culled
 // and the room reads as a cutaway.
 const createProjectedRoom = (pose: typeof panoramas.photo1) => {
-  const shared = {
-    map: { value: null as THREE.Texture | null },
-    hasMap: { value: 0 },
-    tripod: { value: new THREE.Vector3(pose.x, pose.y, pose.z) },
-    roomToOptical: { value: new THREE.Matrix3().set(...roomToOpticalMatrix(pose) as [
-      number, number, number, number, number, number, number, number, number]) },
-  }
-  const material = new THREE.ShaderMaterial({
-    uniforms: shared,
-    vertexShader: projectionVertex,
-    fragmentShader: projectionFragment,
-    toneMapped: false,
-  })
+  const { material, uniforms: shared } = createPanoramaMaterial(pose)
   const group = new THREE.Group()
   const valley = -roomCeiling.valleyFromRear
   const walls: number[] = []

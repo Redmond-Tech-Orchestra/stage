@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import SceneSelector, { type StageScene } from './StageScenes'
-import { crossroadsCompact, doubleBassSpace, musicianGroupSeats, musicianRowSeats, stageConductor, stringDeskChairPositions, venues, type VenueDefinition } from './Venues'
+import { crossroadsCompact, doubleBassSpace, musicianGroupSeats, musicianRowSeats, stageConductor, stringDeskChairPositions, usesArcSeating, venues, type VenueDefinition } from './Venues'
 import { applyRoomLightmapLevel, attachRoomLightmap } from './RoomLighting'
 import { aimCamera, computeFlightMovement, flightNavigationKeys, lookDragThreshold } from './FlightNavigation'
+import { createRedmondHallShell } from './RedmondHall3D'
 import {
   ceilingColumns, ceilingZones, createCeilingSpotlight, createStageSpotlight, fohBarCenters,
   fullHouseLightIntensity, roomHeight, roomOutline, roomWallAt, stageCeilingMinimum,
@@ -147,12 +148,21 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
   stage.name = 'Tiered stage with orchestra seating'
   const tiers = venue.tiers
 
-  tiers.forEach((tier) => {
-    const geometry = new THREE.BoxGeometry(tier.width, tier.height, tier.depth)
+  tiers.forEach((tier, index) => {
     const material = new THREE.MeshStandardMaterial({
       color: venue.schematic ? 0xb58a5d : 0x343936,
       roughness: 0.88,
     })
+    if (index === 0 && venue.floorOutline) {
+      const shape = new THREE.Shape(venue.floorOutline.map(({ x, z }) => new THREE.Vector2(x, -z)))
+      const deck = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: tier.height, bevelEnabled: false }), material)
+      deck.name = 'Stage deck'
+      deck.rotation.x = -Math.PI / 2
+      deck.receiveShadow = true
+      stage.add(deck)
+      return
+    }
+    const geometry = new THREE.BoxGeometry(tier.width, tier.height, tier.depth)
     const platform = new THREE.Mesh(geometry, material)
     platform.name = 'Stage deck'
     platform.position.set(0, tier.height / 2, tier.z)
@@ -160,6 +170,8 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     platform.castShadow = true
     stage.add(platform)
   })
+
+  if (venue.id === 'redmond') stage.add(...createRedmondHallShell())
 
   const stairMaterial = new THREE.MeshStandardMaterial({ color: 0x68776a, roughness: 0.88 })
   const stairTreadDepth = 11 / 12
@@ -1471,7 +1483,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
           new THREE.Vector3(x, 0, z).addScaledVector(forward, ahead).addScaledVector(right, side)
         // At Crossroads the stand sits ahead and to the player's right so the bass body and scroll
         // stay clear. In the rehearsal room each bass reads from its own stand straight ahead.
-        const standOrigin = bassAt(0, venue.id === 'rehearsal' ? 0 : 1.5)
+        const standOrigin = bassAt(0, usesArcSeating(venue.id) ? 0 : 1.5)
         const stand = addMusicStand(section, standOrigin.x, stageHeight, standOrigin.z, yaw, 2.6, 3.1)
         stand.name = `${section} individual music stand`
         return
@@ -3144,7 +3156,7 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
 
       const overviewFov = 65
       const camera = new THREE.PerspectiveCamera(70, container.clientWidth / Math.max(1, container.clientHeight), 0.1, 400)
-      const rehearsalFloor = venue.id === 'rehearsal' ? venue.tiers[0] : null
+      const rehearsalFloor = usesArcSeating(venue.id) ? venue.tiers[0] : null
       const overviewPosition = rehearsalFloor
         ? new THREE.Vector3(rehearsalFloor.width * 0.75, rehearsalFloor.depth * 0.65,
           rehearsalFloor.z + stageOffset + rehearsalFloor.depth * 0.77)
@@ -3745,6 +3757,8 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
           {venue.schematic && <p className="venue-schematic-note">
             {venue.id === 'rehearsal'
               ? 'Draft layout. Room dimensions and clearances are not yet confirmed.'
+              : venue.id === 'redmond'
+              ? 'Draft layout. Stage dimensions are estimated from a 360° photo and are not confirmed.'
               : 'Schematic stage only; microphone positions and heights are proposed, and venue dimensions and seating are not confirmed.'}
           </p>}
           {hoveredSection && (
@@ -3763,7 +3777,7 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
             <div className="venue-help-popover" id={helpId}>
               <p>Drag to look around · Scroll to zoom · Shift-drag or right-drag to pan</p>
               <p>Click the scene, then WASD to fly · Q/E down/up · Shift faster</p>
-              <p>{venue.id === 'rehearsal'
+              <p>{usesArcSeating(venue.id)
                 ? 'Click a chair for seat view.'
                 : 'Click a chair for seat view or a camera for its framing.'}</p>
               <p>Hover stage sections to identify them.</p>

@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { createStagePlan } from './Venue3D'
 import type { StageScene } from './StageScenes'
-import { musicianLineup, type VenueDefinition } from './Venues'
+import { musicianLineup, usesArcSeating, type VenueDefinition } from './Venues'
+import { redmondCycArc, redmondHall } from './RedmondHall'
 import { createClickTrackPlan, extensionCableLabel, feedCordFeet, listenerCableLabel } from './ClickTrackPlan'
 import { createAmpPowerLayout, planToRoom, roomToPlan } from './AmpPowerLayout'
 import {
@@ -79,7 +80,8 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
     .map((item, index) => ({ item, channel: micInputCount + index + 1 }))
   const totalInputCount = micInputCount + directInputs.length
   const clickTrack = venue.id === 'crossroads'
-  const rehearsal = venue.id === 'rehearsal'
+  const rehearsal = usesArcSeating(venue.id)
+  const redmond = venue.id === 'redmond'
   const rehearsalFloor = rehearsal ? venue.tiers[0] : null
   const lineup = rehearsal ? musicianLineup(venue) : []
   const toPlan = (point: Point2) => roomToPlan(point, placement)
@@ -160,9 +162,54 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
               <title>Community room walls</title>
             </polygon>
           ) : <path d={venue.planOutline} fill="#eef1eb" stroke="#526559" strokeWidth=".15"
-            strokeDasharray={rehearsal ? '.6 .4' : undefined}>
-            {rehearsal && <title>Provisional floor outline</title>}
+            strokeDasharray={redmond ? '.6 .4' : undefined}>
+            {redmond && <title>Photo-estimated stage outline</title>}
           </path>}
+          {redmond && <g data-hall-walls="redmond" fontSize=".8" textAnchor="middle">
+            {[-1, 1].map((side) => (
+              <rect key={side} x={side < 0 ? -redmondHall.houseHalfWidth : redmondHall.prosceniumHalfWidth}
+                y={redmondHall.prosceniumZ} width={redmondHall.houseHalfWidth - redmondHall.prosceniumHalfWidth}
+                height={redmondHall.prosceniumDepth} fill="#4a4f4c">
+                <title>Proscenium wall</title>
+              </rect>
+            ))}
+            <line x1={-redmondHall.prosceniumHalfWidth} x2={redmondHall.prosceniumHalfWidth}
+              y1={redmondHall.prosceniumZ + redmondHall.prosceniumDepth / 2}
+              y2={redmondHall.prosceniumZ + redmondHall.prosceniumDepth / 2}
+              stroke="#4a4f4c" strokeWidth=".15" strokeDasharray=".8 .5">
+              <title>Proscenium header overhead</title>
+            </line>
+            {[-1, 1].map((side) => (
+              <g key={side}>
+                <line x1={side * redmondHall.prosceniumHalfWidth} y1={redmondHall.prosceniumZ}
+                  x2={side * redmondHall.cycEdge.x} y2={redmondHall.cycEdge.z} stroke="#8a9a8f" strokeWidth=".1"
+                  strokeDasharray=".4 .4">
+                  <title>Estimated audience sightline edge; the wing beyond is offstage floor</title>
+                </line>
+                <text x={side * (redmondHall.houseHalfWidth + redmondHall.cycEdge.x) / 2}
+                  y={(redmondHall.prosceniumZ + redmondHall.cycEdge.z) / 2} fill="#8a9a8f"
+                  transform={`rotate(${side * 90} ${side * (redmondHall.houseHalfWidth + redmondHall.cycEdge.x) / 2} ${(redmondHall.prosceniumZ + redmondHall.cycEdge.z) / 2})`}>
+                  {side < 0 ? 'STAGE-RIGHT WING' : 'STAGE-LEFT WING'}
+                </text>
+              </g>
+            ))}
+            <polyline points={redmondCycArc.map(({ x, z }) => `${x},${z}`).join(' ')} fill="none"
+              stroke="#6f8fb8" strokeWidth=".4">
+              <title>Cyclorama</title>
+            </polyline>
+            <line x1={-redmondHall.seamHalfWidth} x2={redmondHall.seamHalfWidth}
+              y1={redmondHall.seamZ} y2={redmondHall.seamZ} stroke="#8a9a8f" strokeWidth=".1" strokeDasharray=".4 .4">
+              <title>Pit lift seam (lift raised to stage level)</title>
+            </line>
+            {[-1, 1].map((side) => (
+              <text key={side} x={side * (redmondHall.houseHalfWidth + redmondHall.prosceniumHalfWidth) / 2}
+                y={redmondHall.prosceniumZ + redmondHall.prosceniumDepth / 2 + 0.3} fill="#fff" fontSize=".7">
+                {side < 0 ? 'PROSCENIUM' : `${Math.round(redmondHall.prosceniumHalfWidth * 2)} FT OPENING`}
+              </text>
+            ))}
+            <text x="0" y={redmondHall.cycCenterZ - 0.6} fill="#6f8fb8">CYCLORAMA</text>
+            <text x="0" y={redmondHall.liftFrontZ - 0.5} fill="#8a9a8f">PIT LIFT (RAISED)</text>
+          </g>}
           {clickTrack && roomExitBands.map((band) => {
             const corners = [
               { x: band.x - band.width / 2, z: band.z - band.depth / 2 },
