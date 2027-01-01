@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as THREE from 'three'
 import { createServer } from 'vite'
-import { crossroadsCompact, rehearsalStringArcs, venues, venueFromSearch, musicianGroupSeats, musicianLineup, musicianRowSeats, stringDeskChairPositions } from '../src/Venues.ts'
+import { crossroadsCompact, redmondStringArcs, rehearsalStringArcs, venues, venueFromSearch, musicianGroupSeats, musicianLineup, musicianRowSeats, stringDeskChairPositions } from '../src/Venues.ts'
 import { createClickTrackPlan } from '../src/ClickTrackPlan.ts'
 import {
   brassCamera, brassCameraFrame, brassCameraPosition, cameraLabels, cameraViewportFov, ceilingHeightAt,
@@ -1758,7 +1758,7 @@ test('Rehearsal Room renders the requested string arcs and centered winds on one
         if (onSide.every(({ sideFacing }) => sideFacing)) continue
         const gap = Math.min(...onSide.filter(({ sideFacing }) => sideFacing).flatMap((end) =>
           onSide.filter(({ sideFacing }) => !sideFacing).map((seat) => seatEdgeGap(end, seat))))
-        assert.ok(gap > 1.5 && gap < 3.5, `the arc continues comfortably beside the flush desk (gap ${gap.toFixed(2)} ft)`)
+        assert.ok(gap > 1 && gap < 3.5, `the tighter arc still clears the flush desk (gap ${gap.toFixed(2)} ft)`)
       }
     }
     assert.ok(front - conductor.z > 0 && front - conductor.z <= 3,
@@ -1768,13 +1768,14 @@ test('Rehearsal Room renders the requested string arcs and centered winds on one
     assert.ok(firstRowInner.every(({ x, z }) => Math.hypot(x - conductor.x, z - conductor.z) > 4.5),
       'the first-row inner desks leave room around the podium')
     const centerPair = firstRowInner.toSorted((a, b) => Math.abs(a.x) - Math.abs(b.x)).slice(0, 2)
-    assert.ok(seatEdgeGap(centerPair[0], centerPair[1]) > 1.5, 'cellos and violas keep a center aisle')
+    const centerGap = seatEdgeGap(centerPair[0], centerPair[1])
+    assert.ok(centerGap > 1 && centerGap < 1.5, `the center keeps a regular desk gap (gap ${centerGap.toFixed(2)} ft)`)
 
     const radii = arcs.map((arc) => Math.abs(arc.find(({ sideFacing }) => sideFacing)!.x))
     assert.ok(radii.slice(1).every((radius, index) => Math.abs(radius - radii[index] - 4) < 0.01),
       'string rows step out evenly across the stage')
-    assert.ok(rehearsalStringArcs.slice(1).every(({ deep }, index) =>
-      Math.abs(deep - rehearsalStringArcs[index].deep - 4.5) < 0.01), 'string rows step back evenly')
+    assert.deepEqual(rehearsalStringArcs.map(({ deep }) => deep), redmondStringArcs.map(({ deep }) => deep),
+      'both layouts use the same tighter arc depths')
     const nextRowGap = Math.min(...arcs.slice(1).flatMap((arc, index) =>
       arc.flatMap((seat) => arcs[index].map((front) => seatEdgeGap(seat, front)))))
     assert.ok(nextRowGap > 1.25, `consecutive string rows keep clearance (gap ${nextRowGap.toFixed(2)} ft)`)
@@ -1832,7 +1833,8 @@ test('Rehearsal Room renders the requested string arcs and centered winds on one
     const windXs = ['Clarinets', 'Bassoons'].flatMap((section) => sections[section]).map(({ x }) => x)
     assert.ok(frontBrass.every(({ x }) => windXs.every((windX) => Math.abs(x - windX) >= 1.5 - 1e-9))
       && frontBrass.some(({ x }) => windXs.some((windX) => Math.abs(x - windX - 1.5) < 1e-9)),
-    'brass sit half a chair stage left, between the winds ahead of them')
+    'brass sit between the winds ahead of them')
+    assert.equal(Math.max(...sections.Tuba.map(({ x }) => x)), 18, 'the tuba sits one chair closer to center')
 
     const harps = plan.filter(({ name }) => name === 'Concert harp')
     assert.equal(harps.length, 1)
@@ -1852,26 +1854,18 @@ test('Rehearsal Room renders the requested string arcs and centered winds on one
     assert.ok(nearest > 1.5 && nearest < 5, `non-string players sit close behind the strings (gap ${nearest.toFixed(2)} ft)`)
     const timpani = plan.filter(({ name }) => name.endsWith('-inch timpano'))
     assert.ok(timpani.length > 0 && timpani.every(({ z }) => z < Math.min(...chairs.map((seat) => seat.z))))
-    assert.equal(Math.max(...timpani.map(({ x }) => x)), -Math.min(...timpani.map(({ x }) => x)))
-    const [innerDrum, outerDrum] = [Math.min, Math.max].map((pick) => {
-      const distance = pick(...timpani.map(({ x }) => Math.abs(x)))
-      return timpani.find(({ x }) => Math.abs(x) === distance)!
-    })
-    assert.ok(outerDrum.z < innerDrum.z, 'the timpani curve around the player behind them')
-    const auxiliaryNames = ['Snare drum', 'Yamaha 7000 concert bass drum', 'Crash cymbals on stand',
-      '20-inch tam-tam', 'Auxiliary percussion table']
-    const auxiliary = auxiliaryNames.map((name) => plan.find((item) => item.name === name)!)
-    assert.ok(auxiliary.every(Boolean), 'snare, bass drum, crash cymbals, tam-tam and aux table are placed')
-    const timpaniRight = Math.max(...timpani.map(({ centerX, width }) => centerX + width / 2))
-    assert.ok(auxiliary.every(({ elevation }) => elevation === floor.height))
-    auxiliary.forEach((item, index) => {
-      const left = item.centerX - item.width / 2
-      const previousRight = index === 0 ? timpaniRight : auxiliary[index - 1].centerX + auxiliary[index - 1].width / 2
-      assert.ok(left - previousRight > 0.5, `${item.name} continues stage left of the timpani with room between`)
-    })
-    const brassBack = Math.min(...['Trombones', 'Tuba'].flatMap((section) => sections[section])
+    // The Rehearsal Room uses the Redmond percussion setup, shifted with its brass.
+    const redmondPlan = createStagePlan('bald-mountain', venues.redmond)
+    const percussionMarks = (items: typeof plan) => items.filter(({ percussionActive }) => percussionActive !== null)
+      .map(({ name, x, z }) => ({ name, x: +x.toFixed(6), z: +z.toFixed(6) }))
+    const shift = venues.rehearsal.musicianRows.find(({ section }) => section === 'Tuba')!.z
+      - venues.redmond.musicianRows.find(({ section }) => section === 'Tuba')!.z
+    assert.deepEqual(percussionMarks(plan),
+      percussionMarks(redmondPlan).map((mark) => ({ ...mark, z: +(mark.z + shift).toFixed(6) })))
+    const brassBack = Math.min(...['Trumpets', 'Trombones', 'Tuba'].flatMap((section) => sections[section])
       .map(({ centerZ, depth }) => centerZ - depth / 2))
-    assert.ok(auxiliary.every(({ centerZ, depth }) => centerZ + depth / 2 < brassBack - 2),
+    const auxiliary = plan.filter(({ percussionActive, name }) => percussionActive !== null && !name.endsWith('-inch timpano'))
+    assert.ok(auxiliary.every(({ centerZ, depth }) => centerZ + depth / 2 < brassBack - 1),
       'the percussion row leaves room behind the brass chairs')
     assert.ok([...chairs, ...timpani].every(({ elevation }) => elevation === floor.height))
 
@@ -1879,7 +1873,7 @@ test('Rehearsal Room renders the requested string arcs and centered winds on one
       scene: 'barber', venue, onLayerChange: () => {},
       layers: { musicians: true, microphones: true, clickWiring: true, power: true, cameras: true },
     }))
-    assert.match(markup, /Orchestra lineup <span>87<\/span>/)
+    assert.match(markup, /Orchestra lineup <span>91<\/span>/)
     assert.match(markup, /Violas<em class="stage-lineup-hoped"> \+(<!-- -->)?2(<!-- -->)? hoped<\/em>/)
     assert.match(markup, /Room dimensions and clearances are not yet confirmed/)
     assert.doesNotMatch(markup, /Mics &amp; DI|Click wiring|Amp power|Cameras|role="alert"/)
@@ -1923,13 +1917,127 @@ test('Redmond High School seats the rehearsal arcs between the proscenium walls'
     const deepest = (name: string) => Math.min(...chairs.filter((chair) => chair.name === name).map(({ z }) => z))
     assert.ok(deepest('Basses') >= deepest('Cellos'), 'the basses reach no deeper than the third-row cellos')
 
+    const timpani = plan.filter(({ name }) => name.endsWith('-inch timpano')).sort((a, b) => b.x - a.x)
+    assert.deepEqual(timpani.map(({ name }) => name), [32, 29, 26, 23].map((size) => `${size}-inch timpano`))
+    for (const [index, drum] of timpani.slice(1).entries()) {
+      const previous = timpani[index]
+      const dx = previous.x - drum.x
+      const dz = drum.z - previous.z
+      assert.ok(Math.abs(Math.hypot(dx, dz) - (previous.width + drum.width) / 2) < 0.001, 'adjacent rims touch')
+      assert.ok(Math.abs(Math.atan2(dz, dx) - (1 - index) * Math.PI / 4) < 0.001, 'the arc opens upstage')
+    }
+    const [, drum29, drum26] = timpani
+    assert.ok(Math.abs(drum29.x - drum29.width / 2) < 0.001)
+    assert.ok(Math.abs(drum26.x + drum26.width / 2) < 0.001, 'the middle rims meet on centerline')
 
     const render = (shown: typeof venue) => renderToStaticMarkup(createElement(StagePlan, {
       scene: 'barber', venue: shown, onLayerChange: () => {},
       layers: { musicians: true, microphones: true, clickWiring: true, power: true, cameras: true },
     }))
-    assert.match(render(venue), /data-hall-walls="redmond"/)
+    const markup = render(venue)
+    assert.match(markup, /data-hall-walls="redmond"/)
+    assert.equal([...markup.matchAll(/-inch timpano[^<]*<\/title><circle/g)].length, 4)
     assert.doesNotMatch(render(venues.rehearsal), /data-hall-walls/, 'the rehearsal room keeps its plain floor')
+  } finally {
+    await server.close()
+  }
+})
+
+test('Redmond Pathétique scenes share one set of percussion marks on both sides of the timpani', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
+  try {
+    const { default: SceneSelector } =
+      await server.ssrLoadModule('/src/StageScenes.tsx') as typeof import('../src/StageScenes.tsx')
+    const { stageSceneForVenue } =
+      await server.ssrLoadModule('/src/StageProgram.ts') as typeof import('../src/StageProgram.ts')
+    const { createStagePlan } =
+      await server.ssrLoadModule('/src/Venue3D.tsx') as typeof import('../src/Venue3D.tsx')
+    const venue = venues.redmond
+    const program = ['bald-mountain', 'morning-mood', 'masquerade', 'tchaikovsky-6'] as const
+    const selector = renderToStaticMarkup(createElement(SceneSelector, {
+      venue: 'redmond', scene: stageSceneForVenue('redmond', 'barber'), onChange: () => {},
+    }))
+    assert.deepEqual([...selector.matchAll(/<option (?:disabled="" )?value="([^"]+)"/g)].map((match) => match[1]),
+      [...program.slice(0, 3), 'intermission', program[3]])
+    assert.match(selector, /value="bald-mountain" selected=""/)
+    assert.equal(stageSceneForVenue('meydenbauer', 'masquerade'), 'barber')
+
+    const plans = program.map((scene) => createStagePlan(scene, venue))
+    const percussion = plans.map((plan) => plan.filter((item) => item.percussionActive !== null))
+    const shared = ['Yamaha 7000 concert bass drum', 'Crash cymbals on stand', '20-inch tam-tam']
+    const drums = [32, 29, 26, 23].map((size) => `${size}-inch timpano`)
+    const expectedActive = [
+      [...drums, ...shared, 'Snare drum', 'Xylophone', 'Mark tree'],
+      drums,
+      [...drums, ...shared, 'Snare drum', 'Suspended cymbal', 'Ride cymbal with chain', 'Masquerade table'],
+      [...drums, ...shared],
+    ]
+    percussion.forEach((fixtures, index) => {
+      assert.deepEqual(fixtures.filter((item) => index !== 1 || item.percussionActive).map((item) => item.name).sort(),
+        expectedActive[index].toSorted(), program[index])
+    })
+    const marks = (fixtures: typeof percussion[number]) => fixtures.map(({ name, x, z }) => ({ name, x, z }))
+    assert.deepEqual(marks(percussion[1]), marks(percussion[0]))
+    const stageRight = ['Snare drum', 'Mark tree', 'Masquerade table']
+    for (const fixtures of percussion) {
+      const timpani = fixtures.filter(({ name }) => drums.includes(name))
+      const rightEdge = Math.min(...timpani.map(({ centerX, width }) => centerX - width / 2))
+      const leftEdge = Math.max(...timpani.map(({ centerX, width }) => centerX + width / 2))
+      const middle = timpani.filter(({ name }) => name === drums[1] || name === drums[2])
+      const downstageEdge = Math.max(...middle.map(({ centerZ, depth }) => centerZ + depth / 2))
+      for (const { name, centerX, centerZ, width, depth } of fixtures.filter(({ name }) => !drums.includes(name))) {
+        assert.ok(stageRight.includes(name) ? centerX + width / 2 < rightEdge : centerX - width / 2 > leftEdge,
+          `${name} is on the correct side of the timpani`)
+        assert.ok(Math.abs(centerZ + depth / 2 - downstageEdge) < 0.001,
+          `${name} lines up with the downstage end of the middle timpani`)
+      }
+    }
+    const rearHorn = plans[0].filter(({ kind, name }) => kind === 'chair' && name === 'Horns')
+      .sort((a, b) => a.z - b.z || b.x - a.x)[0]
+    const timpaniStageRightEdge = Math.min(...percussion[0].filter(({ name }) => drums.includes(name))
+      .map(({ centerX, width }) => centerX - width / 2))
+    const [table, snare] = ['Masquerade table', 'Snare drum'].map((name) => percussion[2].find((item) => item.name === name)!)
+    const gaps = [
+      table.centerX - table.width / 2 - (rearHorn.centerX + rearHorn.width / 2),
+      snare.centerX - snare.width / 2 - (table.centerX + table.width / 2),
+      timpaniStageRightEdge - (snare.centerX + snare.width / 2),
+    ]
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) < 0.05 && Math.min(...gaps) > 1,
+      `the table and snare space evenly between the rear horns and timpani (${gaps.map((gap) => gap.toFixed(2))})`)
+    // Every scene uses the same marks, so changeovers only swap gear in place.
+    const allMarks = new Map(percussion.flat().map(({ name, x, z }) => [name, { x, z }]))
+    for (const fixtures of percussion) {
+      for (const { name, x, z } of fixtures) assert.deepEqual({ x, z }, allMarks.get(name), `${name} keeps one mark`)
+    }
+    const order = (index: number) => percussion[index].filter(({ name }) => !drums.includes(name))
+      .sort((a, b) => a.x - b.x).map(({ name }) => name)
+    assert.deepEqual(order(0), ['Mark tree', 'Snare drum', ...shared, 'Xylophone'])
+    assert.deepEqual(order(2), ['Masquerade table', 'Snare drum', ...shared, 'Suspended cymbal', 'Ride cymbal with chain'])
+    const largeDrum = percussion[3].find(({ name }) => name === drums[0])!
+    const bassDrum = percussion[3].find(({ name }) => name === shared[0])!
+    const bassGap = bassDrum.centerX - bassDrum.width / 2 - (largeDrum.centerX + largeDrum.width / 2)
+    assert.ok(bassGap > 1 && bassGap < 1.5, 'the bass drum sits close to the timpani without touching')
+    assert.equal(percussion[2].find(({ name }) => name === 'Masquerade table')?.percussionDetails,
+      'Triangle, castanets, low and high cowbells, slapstick (whip substitute), tambourine, ratchet, vibraslap, motor horn, 3 kazoos. Timpanist doubles on tambourine')
+    assert.ok(!percussion[2].some(({ name }) => ['Triangle', 'Tambourine tray', 'Masquerade tray'].includes(name)),
+      'small percussion uses only the shared table, including when parked')
+    assert.equal(percussion[0].find(({ name }) => name === 'Mark tree')?.percussionDetails, 'Substitute for wind chimes')
+    assert.equal(percussion[2].find(({ name }) => name === 'Ride cymbal with chain')?.percussionDetails, 'Substitute for sizzle cymbal')
+    assert.deepEqual(plans[3].filter((item) => item.kind === 'chair'), plans[0].filter((item) => item.kind === 'chair'),
+      'the orchestra chairs stay on their marks')
+
+    for (const sceneIndex of [0, 2, 3]) {
+      const fixtures = percussion[sceneIndex]
+      const chairs = plans[sceneIndex].filter((item) => item.kind === 'chair')
+      for (const [index, fixture] of fixtures.entries()) {
+        for (const other of [...chairs, ...fixtures.slice(index + 1)]) {
+          if (drums.includes(fixture.name) && drums.includes(other.name)) continue
+          const xGap = Math.abs(fixture.centerX - other.centerX) - (fixture.width + other.width) / 2
+          const zGap = Math.abs(fixture.centerZ - other.centerZ) - (fixture.depth + other.depth) / 2
+          assert.ok(xGap >= 0.25 || zGap >= 0.25, `${fixture.name} and ${other.name} keep separated footprints`)
+        }
+      }
+    }
   } finally {
     await server.close()
   }
@@ -1978,7 +2086,7 @@ test('Redmond audience photo registers the 360 floor tape and round trips its ra
     assert.ok(booth && Math.abs(booth.u - 0.5) < 0.05 && booth.v > 0.4 && booth.v < 0.5, 'the booth window sits just above center')
     const proxy = createRedmondHallProxy(0)
     assert.deepEqual(proxy.group.children.map(({ name }) => name),
-      ['Stage from the 360 photo', 'House from the audience and 360 photos'])
+      ['Stage from the 360 photo', 'House from the audience, center house and 360 photos'])
     assert.equal(proxy.photoUniforms.map, proxy.uniforms.map, 'both meshes share the panorama texture')
     const house = proxy.group.children[1] as THREE.Mesh
     const positions = house.geometry.getAttribute('position')

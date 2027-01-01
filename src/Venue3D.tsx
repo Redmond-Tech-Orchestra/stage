@@ -1,13 +1,14 @@
-import { useEffect, useId, useRef, useState } from 'react'
+﻿import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import SceneSelector, { type StageScene } from './StageScenes'
-import { crossroadsCompact, doubleBassSpace, musicianGroupSeats, musicianRowSeats, stageConductor, stringDeskChairPositions, usesArcSeating, venues, type VenueDefinition } from './Venues'
+import SceneSelector from './StageScenes'
+import { stageSceneForVenue, stageSceneLabel, type StageScene } from './StageProgram'
+import { crossroadsCompact, doubleBassSpace, musicianGroupSeats, musicianRowSeats, stageConductor, stringDeskChairPositions, timpaniRimThickness, touchingTimpaniArc, usesArcSeating, venues, type PercussionStation, type VenueDefinition } from './Venues'
 import { applyRoomLightmapLevel, attachRoomLightmap } from './RoomLighting'
 import { aimCamera, computeFlightMovement, flightNavigationKeys, lookDragThreshold } from './FlightNavigation'
 import { createRedmondHallProxy, createRedmondHallShell } from './RedmondHall3D'
-import { redmondAudiencePhoto, redmondPanorama } from './RedmondHall'
+import { redmondAudiencePhoto, redmondCenterPhoto, redmondPanorama } from './RedmondHall'
 import { perspectiveDirection } from './PanoramaProjection'
 import { panoramaDirection } from './CrossroadsRoom'
 import {
@@ -146,7 +147,8 @@ const createWheelchairTexture = () => {
   return texture
 }
 
-const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venues.meydenbauer) => {
+const createStage = (requestedScene?: StageScene, venue: VenueDefinition = venues.meydenbauer) => {
+  const scene = stageSceneForVenue(venue.id, requestedScene)
   const stage = new THREE.Group()
   stage.name = 'Tiered stage with orchestra seating'
   const tiers = venue.tiers
@@ -347,7 +349,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
   stage.add(mannequin)
 
   const soloistPosition = new THREE.Vector3(-4.25, 32 / 12, -43.3)
-  if (venue.pieceScenes && scene === 'barber') {
+  if (venue.id === 'meydenbauer' && scene === 'barber') {
     const soloist = mannequin.clone()
     soloist.name = 'Violin soloist'
     soloist.position.copy(soloistPosition)
@@ -684,7 +686,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     timpano.add(head)
 
     const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(radius, 0.07, 8, 24),
+      new THREE.TorusGeometry(radius, timpaniRimThickness, 8, 24),
       hardwareMaterial,
     )
     rim.position.y = 2.53
@@ -804,7 +806,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
   }
 
   const addCymbalStand = (
-    name: 'Suspended cymbal' | 'Hi-hat', x: number, z: number, stageHeight = 6, yaw = 0,
+    name: 'Suspended cymbal' | 'Hi-hat' | 'Ride cymbal with chain', x: number, z: number, stageHeight = 6, yaw = 0,
   ) => {
     const cymbal = new THREE.Group()
     cymbal.name = name
@@ -818,6 +820,15 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       disc.position.y = height
       disc.rotation.z = isHiHat ? 0 : 0.1
       disc.castShadow = true
+      if (name === 'Ride cymbal with chain') {
+        const linkGeometry = new THREE.TorusGeometry(0.04, 0.01, 4, 8)
+        for (let index = 0; index < 10; index++) {
+          const link = new THREE.Mesh(linkGeometry, percussionFrameMaterial)
+          link.position.set(index * 0.07 - 0.2, 0.03, Math.sin(index * 0.35) * 0.12)
+          link.rotation.x = Math.PI / 2
+          disc.add(link)
+        }
+      }
       cymbal.add(disc)
     })
     const stand = new THREE.Mesh(
@@ -1018,18 +1029,21 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     stage.add(toms)
   }
 
-  const addPercussionTable = (x: number, z: number, withBowls = false, stageHeight = 6, yaw = 0) => {
+  const addPercussionTable = (
+    x: number, z: number, withBowls = false, stageHeight = 6, yaw = 0, station?: PercussionStation,
+  ) => {
     const table = new THREE.Group()
-    table.name = withBowls ? 'Banchan bowl percussion table' : 'Auxiliary percussion table'
+    table.name = station?.name ?? (withBowls ? 'Banchan bowl percussion table' : 'Auxiliary percussion table')
+    const { width, depth } = station ?? { width: 1.5, depth: 1 }
     const top = new THREE.Mesh(
-      new THREE.BoxGeometry(18 / 12, 0.18, 12 / 12),
+      new THREE.BoxGeometry(width, 0.18, depth),
       new THREE.MeshStandardMaterial({ color: 0x232827, roughness: 0.9 }),
     )
     top.position.y = 3.15
     top.castShadow = true
     table.add(top)
-    ;[-0.6, 0.6].forEach((legX) => {
-      ;[-0.35, 0.35].forEach((legZ) => {
+    ;[-width * 0.4, width * 0.4].forEach((legX) => {
+      ;[-depth * 0.35, depth * 0.35].forEach((legZ) => {
         const leg = new THREE.Mesh(
           new THREE.BoxGeometry(0.1, 3.05, 0.1),
           percussionFrameMaterial,
@@ -1060,6 +1074,18 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
           bowl.castShadow = true
           table.add(bowl)
         })
+      })
+    } else if (station) {
+      const columns = Math.ceil(station.contents.length / 2)
+      const rows = Math.ceil(station.contents.length / columns)
+      const radius = Math.min(width / columns, depth / rows) * 0.28
+      const geometry = new THREE.CylinderGeometry(radius, radius, 0.15, 16)
+      station.contents.forEach((name, index) => {
+        const item = new THREE.Mesh(geometry, index % 2 === 0 ? percussionMetalMaterial : percussionHeadMaterial)
+        item.name = name
+        item.position.set(((index % columns + 0.5) / columns - 0.5) * width, 3.32,
+          ((Math.floor(index / columns) + 0.5) / rows - 0.5) * depth)
+        table.add(item)
       })
     } else {
       ;[-0.35, 0.35, -0.35, 0.35].forEach((itemX, index) => {
@@ -1115,6 +1141,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
     z: number,
     resonators: boolean,
     yaw: number,
+    stageHeight = 6,
   ) => {
     const instrument = new THREE.Group()
     instrument.name = name
@@ -1148,7 +1175,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       leg.position.set(legX, 1.5, 0)
       instrument.add(leg)
     })
-    instrument.position.set(x, 6, z)
+    instrument.position.set(x, stageHeight, z)
     instrument.rotation.y = yaw
     stage.add(instrument)
   }
@@ -1603,8 +1630,14 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
       })
       stage.add(piano)
     })
+    const percussionStart = stage.children.length
     venue.percussion.forEach((item) => {
       const { instrument, x, z, yaw = 0 } = item
+      const active = item.activeIn?.some((value) => value === scene) ?? true
+      // Morning Mood keeps the opening setup in place before the Masquerade swap.
+      const staysForMorningMood = scene === 'morning-mood' && item.activeIn?.includes('bald-mountain')
+      if (usesArcSeating(venue.id) && !active && !staysForMorningMood) return
+      const fixtureIndex = stage.children.length
       switch (instrument) {
         case 'Timpani':
           addTimpani(item.diameterInches, x, z, instrument, yaw, height)
@@ -1620,6 +1653,7 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
           addCrashCymbals(x, z, height, yaw)
           break
         case 'Suspended cymbal':
+        case 'Ride cymbal with chain':
           addCymbalStand(instrument, x, z, height, yaw)
           break
         case 'Snare drum':
@@ -1628,11 +1662,33 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
         case 'Tam-tam':
           addTamTam(x, z, height, yaw)
           break
+        case 'Xylophone':
+          addBarPercussion(instrument, 5, 2.3, x, z, true, yaw, height)
+          break
         case 'Auxiliary percussion table':
-          addPercussionTable(x, z, false, height, yaw)
+          addPercussionTable(x, z, false, height, yaw, item.station)
           break
       }
+      if (usesArcSeating(venue.id)) {
+        const fixture = stage.children[fixtureIndex]
+        fixture.userData.percussionActive = active
+        const contents = instrument === 'Auxiliary percussion table' ? item.station?.contents.join(', ') : undefined
+        fixture.userData.percussionDetails = [contents, item.details].filter(Boolean).join('. ')
+      }
     })
+    if (usesArcSeating(venue.id)) {
+      const percussion = stage.children.slice(percussionStart)
+      const middleDrums = percussion.filter(({ name }) => name === '26-inch timpano' || name === '29-inch timpano')
+      if (middleDrums.length !== 2) throw new Error('Missing middle timpani for percussion alignment.')
+      const bounds = new THREE.Box3()
+      // Take the farther-downstage rim as the line, and align each footprint rather than its center.
+      const downstageZ = Math.max(...middleDrums.map((drum) => bounds.setFromObject(drum).max.z))
+      percussion.forEach((fixture) => {
+        if (fixture.userData.orchestraSection !== 'Timpani') {
+          fixture.position.z += downstageZ - bounds.setFromObject(fixture).max.z
+        }
+      })
+    }
     if (venue.id !== 'crossroads') return finalizeStage(stage, scene)
 
     const microphoneStandMaterial = new THREE.MeshStandardMaterial({
@@ -2182,22 +2238,9 @@ const createStage = (scene: StageScene = 'barber', venue: VenueDefinition = venu
   addBarPercussion('Xylophone', 5, 2.3, 16.5, -72.2, true, 0)
   addPercussionTable(12.8, -72.2, true)
   addBarPercussion('Vibraphone', 6, 2.5, 8.3, -72.2, true, 0)
-  const activeTimpaniDiameters = [32, 29, 26, 23]
-  let timpaniX = 4.1
-  let timpaniZ = -72.6
-  activeTimpaniDiameters.forEach((diameter, index) => {
-    if (index > 0) {
-      // Adjacent rims touch along a deeper arc, open toward the player upstage.
-      const angle = THREE.MathUtils.degToRad(45 * (2 - index))
-      const centerDistance = (activeTimpaniDiameters[index - 1] + diameter) / 24 + 2 * 0.07
-      timpaniX -= centerDistance * Math.cos(angle)
-      timpaniZ += centerDistance * Math.sin(angle)
-    }
-    addTimpani(diameter, timpaniX, timpaniZ, 'Active timpani', Math.PI)
+  touchingTimpaniArc(-72.6).forEach(({ diameterInches, x, z }) => {
+    addTimpani(diameterInches, x, z, 'Active timpani', Math.PI)
   })
-  centerTimpaniQuartet(stage.children.filter((object) =>
-    object.userData.orchestraSection === 'Active timpani',
-  ))
   const stageRightPercussionStart = stage.children.length
   addSnareDrum(-3.65, -72.5)
   addTamTam(-5.6, -72.5)
@@ -2476,8 +2519,9 @@ const finalizeStage = (stage: THREE.Group, scene: StageScene) => {
     const originalSection = object.userData.orchestraSection
       ?? (object.name.endsWith('-inch timpano') ? 'Timpani' : object.name)
     const active: unknown = object.userData.percussionActive
+    const details: unknown = object.userData.percussionDetails
     const section = typeof active === 'boolean'
-      ? `${object.name} — ${active ? 'active' : 'parked / inactive'} in ${scene}`
+      ? `${object.name} — ${active ? 'active' : 'parked / inactive'} in ${stageSceneLabel(scene)}${typeof details === 'string' && details ? `. ${details}` : ''}`
       : originalSection
     object.userData.orchestraSection = section
     const tentative = object.userData.tentative === true
@@ -2518,7 +2562,7 @@ const finalizeStage = (stage: THREE.Group, scene: StageScene) => {
 
 // Share the procedural scene without maintaining a second stage layout.
 // oxlint-disable-next-line react/only-export-components
-export const createStagePlan = (scene: StageScene = 'barber', venue: VenueDefinition = venues.meydenbauer) => {
+export const createStagePlan = (scene?: StageScene, venue: VenueDefinition = venues.meydenbauer) => {
   const stage = createStage(scene, venue)
   try {
     stage.updateMatrixWorld(true)
@@ -2566,6 +2610,7 @@ export const createStagePlan = (scene: StageScene = 'barber', venue: VenueDefini
         separateRecorder: object.userData.roomAmbience === true,
         percussionActive: typeof object.userData.percussionActive === 'boolean'
           ? object.userData.percussionActive : null,
+        percussionDetails: typeof object.userData.percussionDetails === 'string' ? object.userData.percussionDetails : '',
         tentative: object.userData.tentative === true,
       }
     })
@@ -3070,7 +3115,7 @@ const createAudience = (seats: VenueSeat[]) => {
   return audience
 }
 
-type ViewPreset = 'overview' | 'birds-eye' | 'rear' | 'stage' | 'conductor' | 'tripod' | 'house-photo'
+type ViewPreset = 'overview' | 'birds-eye' | 'rear' | 'stage' | 'conductor' | 'tripod' | 'house-photo' | 'center-photo'
 const cameraPresetNames = {
   rear: 'Rear tech camera',
   stage: 'Stage camera facing center winds',
@@ -3079,6 +3124,12 @@ const cameraPresetNames = {
 // Look through the cameras that took the Redmond hall photos.
 const photoCameras = {
   tripod: { label: '360 photo tripod', position: redmondPanorama, forward: panoramaDirection(0.5, 0.5, redmondPanorama), fov: 75 },
+  'center-photo': {
+    label: 'Center house photo camera',
+    position: redmondCenterPhoto,
+    forward: perspectiveDirection(0.5, 0.5, redmondCenterPhoto),
+    fov: 2 * THREE.MathUtils.radToDeg(Math.atan(redmondCenterPhoto.height / 2 / redmondCenterPhoto.focal)),
+  },
   'house-photo': {
     label: 'Audience photo camera',
     position: redmondAudiencePhoto,
@@ -3183,10 +3234,15 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
       const overviewTarget = rehearsalFloor
         ? new THREE.Vector3(0, 2, rehearsalFloor.z + stageOffset)
         : venue.schematic ? new THREE.Vector3(0, 2, -58) : new THREE.Vector3(0, 5, -10)
-      const birdsEyePosition = rehearsalFloor
+      // Redmond's view stays in the house below the 24 ft proscenium header so the hall photo reads.
+      const birdsEyePosition = venue.id === 'redmond'
+        ? new THREE.Vector3(0, 19, -6)
+        : rehearsalFloor
         ? new THREE.Vector3(0, rehearsalFloor.width * 0.9, rehearsalFloor.z + stageOffset + rehearsalFloor.depth * 0.34)
         : new THREE.Vector3(0, 29, -24)
-      const birdsEyeTarget = rehearsalFloor ? overviewTarget : new THREE.Vector3(0, 4, -57.75)
+      const birdsEyeTarget = venue.id === 'redmond'
+        ? new THREE.Vector3(0, 2, -58)
+        : rehearsalFloor ? overviewTarget : new THREE.Vector3(0, 4, -57.75)
       const frameStagePosition = (position: THREE.Vector3, target: THREE.Vector3) =>
         venue.schematic
           ? position.clone().sub(target).multiplyScalar(Math.max(1, 1 / camera.aspect)).add(target)
@@ -3220,8 +3276,8 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
       } else {
         scene.add(createStageLighting(), createCeilingLighting(), createRoom())
       }
-      let stage = createStage('barber', venue)
-      let currentStageScene: StageScene = 'barber'
+      let currentStageScene = stageSceneForVenue(venue.id)
+      let stage = createStage(currentStageScene, venue)
       scene.add(stage)
 
       // The photo-projected hall replaces the schematic deck and walls, keeping the orchestra.
@@ -3244,7 +3300,7 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
           hallProxy = proxy
           scene.add(proxy.group)
           setPhotoStatus('loading')
-          let pending = 2
+          let pending = 3
           const load = (file: string, onTexture: (texture: THREE.Texture) => void) => new THREE.TextureLoader().load(
             `${import.meta.env.BASE_URL}redmond/${file}`, (texture) => {
               if (!effectActive) {
@@ -3264,6 +3320,10 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
           load(redmondPanorama.file, (texture) => {
             proxy.uniforms.map.value = texture
             proxy.uniforms.hasMap.value = 1
+          })
+          load(redmondCenterPhoto.file, (texture) => {
+            proxy.photoUniforms.fallbackPhoto.value = texture
+            proxy.photoUniforms.hasFallbackPhoto.value = 1
           })
           load(redmondAudiencePhoto.file, (texture) => {
             proxy.photoUniforms.photo.value = texture
@@ -3392,7 +3452,7 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
         )
       }
       viewPresetRef.current = (preset) => {
-        if (preset === 'tripod' || preset === 'house-photo') {
+        if (preset === 'tripod' || preset === 'house-photo' || preset === 'center-photo') {
           const { label, position, forward, fov } = photoCameras[preset]
           const lens = new THREE.Vector3(position.x, position.y, position.z + stageOffset)
           selectSection(null)
@@ -3702,6 +3762,7 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
         effectActive = false
         hallProxy?.uniforms.map.value?.dispose()
         hallProxy?.photoUniforms.photo.value?.dispose()
+        hallProxy?.photoUniforms.fallbackPhoto.value?.dispose()
         window.cancelAnimationFrame(frame)
         activeResizeObserver.disconnect()
         activeRenderer.domElement.removeEventListener('pointerdown', onPointerDown)
@@ -3739,7 +3800,7 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
 
   useEffect(() => {
     stageSceneRef.current?.(stageScene)
-  }, [stageScene])
+  }, [stageScene, venue])
 
   useEffect(() => {
     hallViewRef.current?.(hallView)
@@ -3801,12 +3862,12 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
             const preset = event.target.value
             if (preset === 'overview' || preset === 'birds-eye' || preset === 'rear'
               || preset === 'stage' || preset === 'conductor' || preset === 'tripod'
-              || preset === 'house-photo') viewPresetRef.current?.(preset)
+              || preset === 'house-photo' || preset === 'center-photo') viewPresetRef.current?.(preset)
           }}>
             <option value="custom" disabled>Custom / seat view</option>
             <option value="overview">Overview</option>
             <option value="birds-eye">Bird's eye view</option>
-            {venue.pieceScenes && <>
+            {venue.id === 'meydenbauer' && <>
               <option value="rear">Rear camera</option>
               <option value="stage">Stage DJI</option>
               <option value="conductor">Conductor phone</option>
@@ -3814,17 +3875,18 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
             {hasHallPhotos && <>
               <option value="tripod">{photoCameras.tripod.label}</option>
               <option value="house-photo">{photoCameras['house-photo'].label}</option>
+              <option value="center-photo">{photoCameras['center-photo'].label}</option>
             </>}
           </select>
         </label>
-        {hasHallPhotos && <label title="Projected from the Facilitron listing's 360 and audience photos. Geometry is estimated.">
+        {hasHallPhotos && <label title="Projected from the Facilitron listing's 360, audience and center house photos. Geometry is estimated.">
           Hall view
           <select value={hallView} onChange={(event) => setHallView(event.target.value as HallView)}>
             <option value="photo">Photo-projected hall</option>
             <option value="schematic">Schematic stage</option>
           </select>
         </label>}
-        {isFullscreen && venue.pieceScenes && <SceneSelector scene={stageScene} onChange={onSceneChange} />}
+        {isFullscreen && venue.pieceScenes && <SceneSelector venue={venue.id} scene={stageScene} onChange={onSceneChange} />}
         {!venue.schematic && <label className="house-light-control">
           House lights
           <input

@@ -26,6 +26,13 @@ uniform vec3 photoCamera;
 uniform mat3 photoRoomToOptical;
 uniform vec2 photoFocal;
 #endif
+#ifdef FALLBACK_PHOTO
+uniform sampler2D fallbackPhoto;
+uniform float hasFallbackPhoto;
+uniform vec3 fallbackCamera;
+uniform mat3 fallbackRoomToOptical;
+uniform vec2 fallbackFocal;
+#endif
 varying vec3 vWorld;
 varying vec3 vNormal;
 void main() {
@@ -42,8 +49,17 @@ void main() {
   float sdy = dFdy(shifted);
   if (abs(sdx) + abs(sdy) < abs(dx.x) + abs(dy.x)) { dx.x = sdx; dy.x = sdy; }
   vec4 color = hasMap > 0.5 ? textureGrad(map, uv, dx, dy) : vec4(0.55, 0.55, 0.55, 1.0);
+  // Mirrors perspectiveUV(); t = 1 - v as above. Each photo covers only faces turned toward its
+  // camera, feathered at its frame edges. The fallback photo fills faces the main photo cannot see.
+  #ifdef FALLBACK_PHOTO
+  vec3 fallbackSeen = fallbackRoomToOptical * (vWorld - fallbackCamera);
+  if (hasFallbackPhoto > 0.5 && fallbackSeen.z > 0.01 && dot(vNormal, fallbackCamera - vWorld) > 0.0) {
+    vec2 st = 0.5 + fallbackFocal * fallbackSeen.xy / fallbackSeen.z;
+    float edge = min(min(st.x, 1.0 - st.x), min(st.y, 1.0 - st.y));
+    color = mix(color, texture(fallbackPhoto, st), smoothstep(0.0, 0.04, edge));
+  }
+  #endif
   #ifdef PERSPECTIVE_PHOTO
-  // Mirrors perspectiveUV(); t = 1 - v as above. Faces turned away from the photo keep the 360.
   vec3 seen = photoRoomToOptical * (vWorld - photoCamera);
   if (hasPhoto > 0.5 && seen.z > 0.01 && dot(vNormal, photoCamera - vWorld) > 0.0) {
     vec2 st = 0.5 + photoFocal * seen.xy / seen.z;
@@ -86,7 +102,12 @@ const rotation = (pose: PanoramaPose) => new THREE.Matrix3().set(...roomToOptica
 
 // The tripod is in world coordinates, so a proxy placed with an offset must offset the tripod too.
 // With a photo, surfaces it sees take its colors, feathered into the panorama at its frame edges.
-export const createPanoramaMaterial = (pose: PanoramaPose & { x: number; y: number; z: number }, photo?: PerspectivePose) => {
+// A fallback photo colors faces the main photo cannot see, before falling back to the panorama.
+export const createPanoramaMaterial = (
+  pose: PanoramaPose & { x: number; y: number; z: number },
+  photo?: PerspectivePose,
+  fallback?: PerspectivePose,
+) => {
   const uniforms = {
     map: { value: null as THREE.Texture | null },
     hasMap: { value: 0 },
@@ -97,10 +118,15 @@ export const createPanoramaMaterial = (pose: PanoramaPose & { x: number; y: numb
     photoCamera: { value: new THREE.Vector3(photo?.x ?? 0, photo?.y ?? 0, photo?.z ?? 0) },
     photoRoomToOptical: { value: photo ? rotation(photo) : new THREE.Matrix3() },
     photoFocal: { value: new THREE.Vector2(photo ? photo.focal / photo.width : 1, photo ? photo.focal / photo.height : 1) },
+    fallbackPhoto: { value: null as THREE.Texture | null },
+    hasFallbackPhoto: { value: 0 },
+    fallbackCamera: { value: new THREE.Vector3(fallback?.x ?? 0, fallback?.y ?? 0, fallback?.z ?? 0) },
+    fallbackRoomToOptical: { value: fallback ? rotation(fallback) : new THREE.Matrix3() },
+    fallbackFocal: { value: new THREE.Vector2(fallback ? fallback.focal / fallback.width : 1, fallback ? fallback.focal / fallback.height : 1) },
   }
   const material = new THREE.ShaderMaterial({
     uniforms,
-    defines: photo ? { PERSPECTIVE_PHOTO: '' } : {},
+    defines: { ...(photo ? { PERSPECTIVE_PHOTO: '' } : {}), ...(fallback ? { FALLBACK_PHOTO: '' } : {}) },
     vertexShader: projectionVertex,
     fragmentShader: projectionFragment,
     toneMapped: false,

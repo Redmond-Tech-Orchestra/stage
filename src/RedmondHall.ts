@@ -100,6 +100,24 @@ export const redmondAudiencePhoto = {
   focal: 342.5,
 }
 
+// The listing's center house photo, looking at the stage from a few rows behind the cross-aisle wall.
+// Fitted to the proscenium opening's base corners, the cyclorama's floor corners and the lift front
+// (about 3 px RMS); the 24 ft header then lands on the photo's header edge. The fit puts the camera
+// about 72 ft from the proscenium, behind the house model's estimated back wall, so the house depth
+// is likely underestimated. Only stage surfaces take this photo. Angles and units as above.
+export const redmondCenterPhoto = {
+  file: 'redmond-pac-center.jpg',
+  x: -1.21,
+  y: 13.288,
+  z: 29.969,
+  yaw: 1.047,
+  pitch: 4.871,
+  roll: 0.158,
+  width: 889,
+  height: 500,
+  focal: 654.6,
+}
+
 // Circle through a sagitta: chord half-width, apex z and the z at the chord's ends.
 const arcPoints = (halfWidth: number, apexZ: number, endZ: number, from: number, to: number, steps: number) => {
   const sagitta = Math.abs(apexZ - endZ)

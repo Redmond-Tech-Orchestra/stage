@@ -1,27 +1,30 @@
-export type StageScene = 'hisaishi' | 'barber' | 'holst' | 'williams' | 'korngold' | 'ravel'
+import { Fragment } from 'react'
+import { scenesForVenue, type StageScene } from './StageProgram'
+import type { VenueId } from './Venues'
 
 export default function SceneSelector({
+  venue,
   scene,
   onChange,
 }: {
+  venue: VenueId
   scene: StageScene
   onChange: (scene: StageScene) => void
 }) {
+  const options = scenesForVenue(venue)
   return (
     <label className="scene-selector">
       Scene
       <select value={scene} onChange={(event) => {
-        const value = event.target.value
-        if (value === 'hisaishi' || value === 'barber' || value === 'holst'
-          || value === 'williams' || value === 'korngold' || value === 'ravel') onChange(value)
+        const selected = options.find(({ value }) => value === event.target.value)
+        if (selected) onChange(selected.value)
       }}>
-        <option value="barber">Barber</option>
-        <option value="holst">Holst</option>
-        <option value="williams">Williams</option>
-        <option value="korngold">Korngold</option>
-        <option value="intermission" disabled>Intermission</option>
-        <option value="ravel">Ravel</option>
-        <option value="hisaishi">Hisaishi</option>
+        {options.map((option) => (
+          <Fragment key={option.value}>
+            {'afterIntermission' in option && <option value="intermission" disabled>Intermission</option>}
+            <option value={option.value}>{option.label}</option>
+          </Fragment>
+        ))}
       </select>
     </label>
   )

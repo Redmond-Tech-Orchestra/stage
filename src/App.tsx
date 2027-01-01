@@ -10,7 +10,8 @@ import {
 import './App.css'
 import type { VenueSeat } from './Venue3D'
 import type { StagePlanLayers } from './StagePlan'
-import SceneSelector, { type StageScene } from './StageScenes'
+import SceneSelector from './StageScenes'
+import { stageSceneForVenue, type StageScene } from './StageProgram'
 import { crossroadsCompact, isVenueId, venues, venueFromSearch, type VenueId } from './Venues'
 import { comparisonStorageKey, loadRoomComparison, placementForFacing, roomFacing, type RoomFacing } from './CrossroadsRoom'
 
@@ -453,7 +454,9 @@ function App() {
   const [audienceSeed, setAudienceSeed] = useState(1)
   const [showSectionLabels, setShowSectionLabels] = useState(false)
   const [previewMode, setPreviewMode] = useState<PreviewMode>(previewModeFromUrl)
-  const [stageScene, setStageScene] = useState<StageScene>('barber')
+  const [stageScenes, setStageScenes] = useState<Partial<Record<VenueId, StageScene>>>({})
+  const stageScene = stageSceneForVenue(venueId, stageScenes[venueId])
+  const selectStageScene = (scene: StageScene) => setStageScenes((current) => ({ ...current, [venueId]: scene }))
   const [stageLayers, setStageLayers] = useState<StagePlanLayers>({
     musicians: true,
     microphones: true,
@@ -1103,7 +1106,7 @@ function App() {
     audienceTotal={audienceTotal}
     totalCapacity={totalSeats}
     stageScene={stageScene}
-    onSceneChange={setStageScene}
+    onSceneChange={selectStageScene}
     controlsHost={venueControlsHost}
   />
 
@@ -1193,7 +1196,7 @@ function App() {
         {previewMode !== '2d' && (
           <div className="view-nav-stage-controls">
             {previewMode === '3d' && <div className="view-nav-venue-controls" ref={setVenueControlsHost} />}
-            {venue.pieceScenes && <SceneSelector scene={stageScene} onChange={setStageScene} />}
+            {venue.pieceScenes && <SceneSelector venue={venueId} scene={stageScene} onChange={selectStageScene} />}
           </div>
         )}
       </nav>

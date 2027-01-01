@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { createPanoramaMaterial } from './PanoramaProjection'
-import { redmondAudiencePhoto, redmondCycArc, redmondDeckHeight, redmondHall as hall, redmondHouse, redmondHouseHalfWidth, redmondLiftFront, redmondPanorama, redmondStageOutline } from './RedmondHall'
+import { redmondAudiencePhoto, redmondCenterPhoto, redmondCycArc, redmondDeckHeight, redmondHall as hall, redmondHouse, redmondHouseHalfWidth, redmondLiftFront, redmondPanorama, redmondStageOutline } from './RedmondHall'
 
 type Point = { x: number; z: number }
 type Vec = [number, number, number]
@@ -55,12 +55,14 @@ export const createRedmondHallShell = () => {
 
 // Low-poly proxy of the hall for the projected photos. The stage floor and raised lift, proscenium,
 // stage house, cyclorama and fly ceiling take the 360. The house (lift front, floor, raked seating,
-// back wall, splayed side walls, side galleries and ceiling) also takes the audience photo where it
-// sees it. Each face points toward the room, so an orbiting camera sees a cutaway.
+// back wall, splayed side walls, side galleries and ceiling) takes the audience photo where it sees
+// it, then the center house photo on faces turned toward the house that neither the audience photo
+// nor the 360 can see, such as the proscenium's and header's house faces and the lift front. Each face points toward the room, so an orbiting camera sees a cutaway.
 export const createRedmondHallProxy = (zOffset: number) => {
   const pano = { ...redmondPanorama, z: redmondPanorama.z + zOffset }
   const stage = createPanoramaMaterial(pano)
-  const audience = createPanoramaMaterial(pano, { ...redmondAudiencePhoto, z: redmondAudiencePhoto.z + zOffset })
+  const audience = createPanoramaMaterial(pano, { ...redmondAudiencePhoto, z: redmondAudiencePhoto.z + zOffset },
+    { ...redmondCenterPhoto, z: redmondCenterPhoto.z + zOffset })
   // Both materials share one panorama texture.
   audience.uniforms.map = stage.uniforms.map
   audience.uniforms.hasMap = stage.uniforms.hasMap
@@ -160,7 +162,7 @@ export const createRedmondHallProxy = (zOffset: number) => {
   group.position.z = zOffset
   for (const [list, { material }, name] of [
     [stagePositions, stage, 'Stage from the 360 photo'],
-    [housePositions, audience, 'House from the audience and 360 photos'],
+    [housePositions, audience, 'House from the audience, center house and 360 photos'],
   ] as const) {
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(list, 3))
