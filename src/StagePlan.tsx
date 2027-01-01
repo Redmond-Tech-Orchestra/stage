@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+﻿import { useMemo } from 'react'
 import { createStagePlan } from './Venue3D'
-import type { StageScene } from './StageScenes'
-import { musicianLineup, type VenueDefinition } from './Venues'
+import { stageSceneForVenue, stageSceneLabel, type StageScene } from './StageProgram'
+import { musicianLineup, usesArcSeating, type VenueDefinition } from './Venues'
+import { redmondCycArc, redmondHall } from './RedmondHall'
 import { createClickTrackPlan, extensionCableLabel, feedCordFeet, listenerCableLabel } from './ClickTrackPlan'
 import { createAmpPowerLayout, planToRoom, roomToPlan } from './AmpPowerLayout'
 import {
@@ -24,6 +25,7 @@ const fixtureLabel = (name: string) => {
     .replace('Auxiliary percussion table', 'Aux table')
     .replace('Crash cymbals on stand', 'Crash')
     .replace('Suspended cymbal', 'Sus. cymbal')
+    .replace('Ride cymbal with chain', 'Chain ride')
     .replace('-inch timpano', '" timp.')
 }
 
@@ -35,13 +37,15 @@ export type StagePlanLayers = {
   cameras: boolean
 }
 
-export default function StagePlan({ scene, venue, layers, onLayerChange, placement = defaultComparison.placement }: {
+export default function StagePlan({ scene: requestedScene, venue, layers, onLayerChange, placement = defaultComparison.placement }: {
   scene: StageScene
   venue: VenueDefinition
   layers: StagePlanLayers
   onLayerChange: (layer: keyof StagePlanLayers, visible: boolean) => void
   placement?: Placement
 }) {
+  const scene = stageSceneForVenue(venue.id, requestedScene)
+  const sceneName = stageSceneLabel(scene)
   const plan = useMemo(() => {
     try {
       return { items: createStagePlan(scene, venue), error: null }
@@ -50,11 +54,14 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
       return { items: [], error: 'Could not build the production stage plan. Please reload to try again.' }
     }
   }, [scene, venue])
-  const { clickTrackSections, clickTrackWireless, clickTrackTransmitterFeed } = useMemo(
-    () => createClickTrackPlan(venue.id === 'crossroads' ? venue : undefined), [venue],
-  )
+  // The click track only exists for the Crossroads room.
+  const clickPlan = useMemo(() => venue.id === 'crossroads' ? createClickTrackPlan(venue) : null, [venue])
+  const clickTrackSections = clickPlan?.clickTrackSections ?? []
+  const clickTrackWireless = clickPlan?.clickTrackWireless ?? []
+  const clickTrackTransmitterFeed = clickPlan?.clickTrackTransmitterFeed
   const power = useMemo(() => {
-    if (venue.id !== 'crossroads') return null
+    if (!clickPlan) return null
+    const { clickTrackSections } = clickPlan
     const { strips } = createAmpPowerLayout(clickTrackSections, placement)
     return {
       outlets: roomOutlets.map((outlet) => ({ ...outlet, ...roomToPlan(outlet, placement) })),
@@ -63,7 +70,7 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
         runs: strip.runs.map((run) => ({ ...run, to: roomToPlan(run, placement) })),
       })),
     }
-  }, [venue, clickTrackSections, placement])
+  }, [clickPlan, placement])
   if (plan.error) return <div role="alert">{plan.error}</div>
   const { items } = plan
   const inputs = items.filter((item) => channelLabel(item.name))
@@ -79,9 +86,17 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
     .map((item, index) => ({ item, channel: micInputCount + index + 1 }))
   const totalInputCount = micInputCount + directInputs.length
   const clickTrack = venue.id === 'crossroads'
-  const rehearsal = venue.id === 'rehearsal'
+  const rehearsal = usesArcSeating(venue.id)
+  const redmond = venue.id === 'redmond'
   const rehearsalFloor = rehearsal ? venue.tiers[0] : null
-  const lineup = rehearsal ? musicianLineup(venue) : []
+  // The percussion section is rostered separately from the seated orchestra.
+  const lineup = rehearsal ? [
+    ...musicianLineup(venue).map((entry) => ({
+      ...entry, color: items.find(({ name, kind }) => name === entry.section && kind === 'chair')?.color,
+    })),
+    { section: 'Timpani', count: 1, tentative: 0, color: '#c9a27a' },
+    { section: 'Percussion', count: 3, tentative: 0, color: '#9aa39a' },
+  ] : []
   const toPlan = (point: Point2) => roomToPlan(point, placement)
   const outline = clickTrack ? roomOutline.map(toPlan) : null
   const bounds = outline ? pointBounds(outline) : rehearsalFloor ? {
@@ -160,9 +175,54 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
               <title>Community room walls</title>
             </polygon>
           ) : <path d={venue.planOutline} fill="#eef1eb" stroke="#526559" strokeWidth=".15"
-            strokeDasharray={rehearsal ? '.6 .4' : undefined}>
-            {rehearsal && <title>Provisional floor outline</title>}
+            strokeDasharray={redmond ? '.6 .4' : undefined}>
+            {redmond && <title>Photo-estimated stage outline</title>}
           </path>}
+          {redmond && <g data-hall-walls="redmond" fontSize=".8" textAnchor="middle">
+            {[-1, 1].map((side) => (
+              <rect key={side} x={side < 0 ? -redmondHall.houseHalfWidth : redmondHall.prosceniumHalfWidth}
+                y={redmondHall.prosceniumZ} width={redmondHall.houseHalfWidth - redmondHall.prosceniumHalfWidth}
+                height={redmondHall.prosceniumDepth} fill="#4a4f4c">
+                <title>Proscenium wall</title>
+              </rect>
+            ))}
+            <line x1={-redmondHall.prosceniumHalfWidth} x2={redmondHall.prosceniumHalfWidth}
+              y1={redmondHall.prosceniumZ + redmondHall.prosceniumDepth / 2}
+              y2={redmondHall.prosceniumZ + redmondHall.prosceniumDepth / 2}
+              stroke="#4a4f4c" strokeWidth=".15" strokeDasharray=".8 .5">
+              <title>Proscenium header overhead</title>
+            </line>
+            {[-1, 1].map((side) => (
+              <g key={side}>
+                <line x1={side * redmondHall.prosceniumHalfWidth} y1={redmondHall.prosceniumZ}
+                  x2={side * redmondHall.cycEdge.x} y2={redmondHall.cycEdge.z} stroke="#8a9a8f" strokeWidth=".1"
+                  strokeDasharray=".4 .4">
+                  <title>Estimated audience sightline edge; the wing beyond is offstage floor</title>
+                </line>
+                <text x={side * (redmondHall.houseHalfWidth + redmondHall.cycEdge.x) / 2}
+                  y={(redmondHall.prosceniumZ + redmondHall.cycEdge.z) / 2} fill="#8a9a8f"
+                  transform={`rotate(${side * 90} ${side * (redmondHall.houseHalfWidth + redmondHall.cycEdge.x) / 2} ${(redmondHall.prosceniumZ + redmondHall.cycEdge.z) / 2})`}>
+                  {side < 0 ? 'STAGE-RIGHT WING' : 'STAGE-LEFT WING'}
+                </text>
+              </g>
+            ))}
+            <polyline points={redmondCycArc.map(({ x, z }) => `${x},${z}`).join(' ')} fill="none"
+              stroke="#6f8fb8" strokeWidth=".4">
+              <title>Cyclorama</title>
+            </polyline>
+            <line x1={-redmondHall.seamHalfWidth} x2={redmondHall.seamHalfWidth}
+              y1={redmondHall.seamZ} y2={redmondHall.seamZ} stroke="#8a9a8f" strokeWidth=".1" strokeDasharray=".4 .4">
+              <title>Pit lift seam (lift raised to stage level)</title>
+            </line>
+            {[-1, 1].map((side) => (
+              <text key={side} x={side * (redmondHall.houseHalfWidth + redmondHall.prosceniumHalfWidth) / 2}
+                y={redmondHall.prosceniumZ + redmondHall.prosceniumDepth / 2 + 0.3} fill="#fff" fontSize=".7">
+                {side < 0 ? 'PROSCENIUM' : `${Math.round(redmondHall.prosceniumHalfWidth * 2)} FT OPENING`}
+              </text>
+            ))}
+            <text x="0" y={redmondHall.cycCenterZ - 0.6} fill="#6f8fb8">CYCLORAMA</text>
+            <text x="0" y={redmondHall.liftFrontZ - 0.5} fill="#8a9a8f">PIT LIFT (RAISED)</text>
+          </g>}
           {clickTrack && roomExitBands.map((band) => {
             const corners = [
               { x: band.x - band.width / 2, z: band.z - band.depth / 2 },
@@ -220,21 +280,26 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
           {items.filter((item) => item.kind === 'fixture' && item.name !== stageCameraName
             && (item.isInfrastructure || layers.musicians)).map((item, index) => (
             <g key={index} data-stage-layer={item.isInfrastructure ? undefined : 'musicians'}>
-              <title>{`${item.name}${item.percussionActive === null ? '' : ` — ${item.percussionActive ? 'active' : 'parked / inactive'} in ${scene}`}`}</title>
-              <rect {...(item.footprint
-                ? {
-                  x: -item.footprint.width / 2, y: (item.footprint.offsetZ ?? 0) - item.footprint.depth / 2,
-                  width: item.footprint.width, height: item.footprint.depth,
-                  transform: `translate(${item.x} ${item.z}) rotate(${-item.yaw * 180 / Math.PI})`,
-                }
-                : {
-                  x: item.centerX - item.width / 2, y: item.centerZ - item.depth / 2,
-                  width: item.width, height: item.depth,
-                })} rx=".12"
-                fill={item.percussionActive === false ? '#edf0ed' : '#d4ddd5'}
-                stroke={item.percussionActive === false ? '#a2aaa4' : '#607365'}
-                strokeDasharray={item.percussionActive === false ? '.3 .2' : undefined}
-                strokeWidth=".1" />
+              <title>{item.name
+                + (item.percussionActive === null ? '' : ` — ${item.percussionActive ? 'active' : 'parked / inactive'} in ${sceneName}`)
+                + (item.percussionDetails ? `. ${item.percussionDetails}` : '')}</title>
+              {rehearsal && item.name.endsWith('-inch timpano')
+                ? <circle cx={item.x} cy={item.z} r={item.width / 2 - 0.05}
+                    fill="#d4ddd5" stroke="#607365" strokeWidth=".1" />
+                : <rect {...(item.footprint
+                    ? {
+                      x: -item.footprint.width / 2, y: (item.footprint.offsetZ ?? 0) - item.footprint.depth / 2,
+                      width: item.footprint.width, height: item.footprint.depth,
+                      transform: `translate(${item.x} ${item.z}) rotate(${-item.yaw * 180 / Math.PI})`,
+                    }
+                    : {
+                      x: item.centerX - item.width / 2, y: item.centerZ - item.depth / 2,
+                      width: item.width, height: item.depth,
+                    })} rx=".12"
+                    fill={item.percussionActive === false ? '#edf0ed' : '#d4ddd5'}
+                    stroke={item.percussionActive === false ? '#a2aaa4' : '#607365'}
+                    strokeDasharray={item.percussionActive === false ? '.3 .2' : undefined}
+                    strokeWidth=".1" />}
               {Array.from({ length: item.stairCount }, (_, step) => (
                 <line key={step}
                   x1={item.centerX - item.width / 2 + step * item.width / item.stairCount}
@@ -320,7 +385,7 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
                     <rect x={-width / 2} y={atHub ? '-.48' : '-.55'} width={width} height={atHub ? '.96' : '1.1'} rx=".15" fill={`var(--click-${section.id})`} stroke="#263c33" strokeWidth=".08" />
                     <text y=".16" textAnchor="middle" fontSize={atHub ? '.23' : '.42'} fontWeight="800" fill="#fff">{atHub ? section.label : `${section.label} amp`}</text>
                     <title>{`${section.label} amp: 8 independent headphone channels`}</title>
-                    {section.id === clickTrackTransmitterFeed.amp && (
+                    {clickTrackTransmitterFeed && section.id === clickTrackTransmitterFeed.amp && (
                       <text y=".95" textAnchor="middle" fontSize=".38" fill="#263c33">
                         Wireless TX ({clickTrackTransmitterFeed.channel})
                       </text>
@@ -402,14 +467,14 @@ export default function StagePlan({ scene, venue, layers, onLayerChange, placeme
         <aside className="stage-input-list" aria-label="Rehearsal orchestra lineup">
           <header className="stage-input-header">
             <h2>Orchestra lineup <span>{lineup.reduce((total, { count }) => total + count, 0)}</span></h2>
-            <p>Plus harp, timpani and percussion</p>
+            <p>Plus harp</p>
           </header>
           <ol tabIndex={0} aria-label="Players by orchestra section">
-            {lineup.map(({ section, count, tentative }) => (
+            {lineup.map(({ section, count, tentative, color }) => (
               <li key={section}>
                 <strong>{count}</strong>
                 <span aria-hidden="true" className="stage-lineup-swatch"
-                  style={{ backgroundColor: items.find(({ name, kind }) => name === section && kind === 'chair')?.color }} />
+                  style={{ backgroundColor: color }} />
                 <span>{section}{tentative > 0 && <em className="stage-lineup-hoped"> +{tentative} hoped</em>}</span>
               </li>
             ))}

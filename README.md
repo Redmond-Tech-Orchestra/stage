@@ -1,4 +1,4 @@
-# Audience Layout Designer
+﻿# Audience Layout Designer
 
 A responsive audience seating planner for an orchestra-level auditorium. Configure rows and columns independently for nine sections: front, middle, and rear, each divided into left, center, and right.
 
@@ -15,7 +15,7 @@ Built with React, TypeScript, and Vite.
 ## Venues
 
 The **Venue** selector switches between **Meydenbauer** (the original venue),
-**Crossroads Community Center**, and the **Rehearsal Room**. Venue selection is included in the URL;
+**Crossroads Community Center**, the **Rehearsal Room** and **Redmond High School**. Venue selection is included in the URL;
 for example, `?venue=crossroads#/stage` and `?venue=crossroads#/3d` link directly
 to Crossroads. Existing Meydenbauer hash links remain valid. Switching venues
 does not discard Meydenbauer's audience settings or selected piece scene.
@@ -24,11 +24,14 @@ The **Rehearsal Room** has a flat schematic layout in
 `?venue=rehearsal#/stage` and `?venue=rehearsal#/3d`. The string arcs open
 toward the front edge of the floor, just in front of the conductor's podium.
 The outermost desks sit flush with the front edge and face straight across the
-stage. The remaining desks spread evenly along each arc toward the center line,
-with up to 3 ft between desks.
+stage. The remaining desks spread along each arc toward the center line.
+The center seam uses a regular desk gap rather than a fixed aisle. Gaps are
+capped at 3 ft, or 2 ft on row 4 to keep its desks nearer the ends.
 Each arc runs straight back from its flush desks, then turns as a true half
-circle around the conductor. Rows step out 4 ft across the stage and 4.5 ft
-back, so the front violin desks sit 5.5 ft to either side of the conductor. From the conductor's left: the first arc seats 2 first
+circle around the conductor. Rows step out 4 ft across the stage, starting
+5.5 ft to either side of the conductor. They use the same depths as Redmond
+High School: row 1 is 1.25 ft shallower than the original layout, and rows 2
+through 4 are 1 ft shallower. From the conductor's left: the first arc seats 2 first
 violins, 2 cellos, 2 violas, and 2 second violins; the second seats 2 first
 violins, 4 cellos, 4 violas, and 2 second violins; the third seats 4 first
 violins, 4 cellos closer to the center line, 2 violas, and 6 second violins.
@@ -37,22 +40,102 @@ view draws them dashed, the 3D view semi-transparent, and the lineup lists them
 as "+2 hoped". The fourth
 seats 6 first violins and 3 second violins (a pair at the outside, then a
 single). The fifth row seats 2 first violins at the stage-right end, then the
-four basses curving on just outside the same arc for instrument room, 3.75 ft
+four basses curving on just outside the same arc for instrument room, 3.5 ft
 apart so they reach no deeper than the third-row cellos, and 2 second violins
 on stage left.
 The principal flute and oboe flank the
 conductor's center line, with the principal clarinet and bassoon directly
 behind them. Winds and brass share 3 ft spacing across each row, with the
-brass shifted 1.5 ft stage left so their bells point between the wind players.
+brass shifted 1.5 ft stage right so their bells point between the wind players.
 The front
 brass row seats 4 horns, 5 trumpets, 4 trombones and tuba, from stage right to
 stage left; the other 3 horns sit in the gaps behind. The harp is on stage left,
-beside the third-row second violins,
-and a provisional four-drum timpani setup is centered at the back, curving
-around the player. Snare drum, bass drum, crash cymbals, tam-tam and an
-auxiliary table continue in a row stage left of the timpani. The Stage
-view shows 87 seats, plus harp, timpani and percussion. The floor outline is a drawing guide,
+beside the third-row second violins. While the Pathétique concert is in
+rehearsal, the percussion matches Redmond High School's setup, shifted with
+the brass: the touching-rim timpani arc, the snare and one swap station stage right and
+everything else stage left, with the same **Scene** selector. The room's
+program and percussion will change with each concert over the season. The Stage
+view shows 87 seats plus harp, timpani and percussion; its lineup lists 91 players, adding 1 timpanist and 3 percussionists. The floor outline is a drawing guide,
 not a measured room boundary; confirm the room and clearances before setup.
+
+**Redmond High School** (`?venue=redmond#/stage` and `?venue=redmond#/3d`)
+seats the same orchestra and arc pattern on the Performing Arts Center stage.
+The stage was fitted from the 360° photo on the venue's Facilitron listing,
+scaled by a 7 ft door and the lectern to a lens height of about 4.05 ft, so
+dimensions are roughly ±5%. The plan shows the 44 ft proscenium opening, its
+side walls, the wings behind them, the cyclorama and the raised pit lift. The
+header height, wing extents and house are estimates. It uses the Rehearsal
+Room's arc depths and desk spacing rules, with narrower arcs to fit the stage.
+The strings' front line is 1 ft
+upstage of the pit-lift seam, with the conductor 2 ft behind it, and the flush
+outside violin desks stand in one line across the stage. The rows step out
+slightly less than 4 ft, leaving 6 in between the fifth-row violins' chair
+backs and the proscenium walls. The winds, brass and harp sit 1.75 ft
+closer to the strings than in the Rehearsal Room, keeping the harp 1.5 ft from
+the second violins. The four timpani form a centered, touching-rim arc
+that opens upstage, matching the deeper 45-degree Meydenbauer setup.
+
+The **Scene** selector in the stage plan and 3D view follows the
+[Pathétique concert plan](https://github.com/Redmond-Tech-Orchestra/planning/blob/main/concerts/2027-04-pathetique.md).
+The orchestra seating and all percussion marks stay fixed; changeovers only swap
+gear in place. Stage right, the snare and a swap station (mark tree, then the
+Masquerade table) split the space between the rear horns and timpani into three
+equal gaps. Stage left, bass drum, crash cymbals and tam-tam sit close to the
+timpani, with a swap station outside the tam-tam (xylophone, then the Masquerade
+cymbals). The auxiliary percussion's downstage edges line up with the
+farther-downstage rim of the two middle timpani (the 29-inch drum). Dashed
+percussion on the plan (gray in 3D) is set but not played in the selected piece.
+
+| Scene | Percussion setup |
+|---|---|
+| Night on Bald Mountain | Set the mark tree (wind chimes substitute) beside the snare and the xylophone outside the tam-tam. Bass drum, snare, crash cymbals and tam-tam are also active. Keep the Masquerade gear offstage. |
+| Morning Mood | Timpani only; no gear moves. |
+| Masquerade | After Morning Mood, swap the mark tree for the auxiliary table beside the snare, and the xylophone for the suspended cymbal and chain on ride cymbal (sizzle substitute) outside the tam-tam. Nothing else moves. The table holds triangle, tambourine (timpanist doubles), castanets, low and high cowbells, slapstick (whip substitute), ratchet, vibraslap, motor horn and three kazoos. |
+| Tchaikovsky Symphony No. 6 | At intermission, clear the snare, table and cymbal stands. Nothing else moves. |
+
+The 3D view opens on the **photo-projected hall**, like the Crossroads room.
+The 360° photo is projected from its fitted tripod onto low-poly proxy
+geometry for the stage, proscenium, stage house and house, and the schematic
+deck and walls are hidden. **Hall view** in View controls switches back to the
+schematic stage. The Camera menu adds **360 photo tripod**, which looks upstage
+from the lens, **Audience photo camera**, which reproduces the listing's
+photo of the house from the stage, and **Center house photo camera**, which
+reproduces its centered photo of the stage from the house. Drag to look around and WASD to fly as
+usual; the photos only line up from near their cameras, and surfaces smear
+when seen at a grazing angle from elsewhere.
+
+The house is dim and low in resolution in the 360, so the listing's audience
+photo (`public/redmond/redmond-pac-house.jpg`) is projected as a second,
+perspective source. Its camera was fitted to seven points where the 360's floor
+tape crosses the pit seam (about 2 px RMS) plus feature matches on the seating
+and booth: an ultra-wide phone lens (about 105° horizontal) 5.55 ft above the
+deck, 3.25 ft upstage of the tripod, level within 0.4° and pitched 4.4° down.
+House surfaces the photo sees, and that face its camera, take its colors,
+feathered into the 360 at its frame edges; everything else keeps the 360.
+The house geometry is estimated from the photos' rays and seat sizes, so
+expect about 10% error: the house floor is 3 ft below the deck, the front
+seating block rakes up to a cross aisle about 2.5 ft above the deck, the rear
+block steps up from a 5 ft wall to 11 ft at the back wall, 26 ft past the pit
+seam, and the side walls splay out about 18° toward the back. Side galleries
+5 ft deep run along both walls about 16.5 to 20 ft above the deck, and the
+house ceiling is a flat 28 ft.
+
+The stage keeps the 360. The listing's centered house photo
+(`public/redmond/redmond-pac-center.jpg`) fills house faces that face the back
+of the hall, which neither the 360 nor the audience photo can see: the
+proscenium's and header's house faces and the lift front. The audience photo
+still takes priority wherever it sees a face. The center photo's camera was
+fitted to the opening's base corners, the cyclorama's floor corners and the
+lift front (about 3 px RMS), with a lens of about 68? horizontal; the 24 ft
+header then lands on the photo's header edge. The fit puts this camera about
+72 ft from the proscenium, behind the house model's back wall, although the
+photo was taken a few rows behind the cross aisle, so the house is likely
+deeper than modeled.
+
+All three photos (`public/redmond/redmond-pac-360.jpg`,
+`public/redmond/redmond-pac-house.jpg` and
+`public/redmond/redmond-pac-center.jpg`) are from the Facilitron listing;
+confirm redistribution rights before publishing them.
 
 Crossroads also has a **Click Wiring** tab at `?venue=crossroads#/wiring`.
 It is a subway-style connection schematic, not a stage-position drawing:
