@@ -68,8 +68,36 @@ one line just downstage of the proscenium. The rows step out slightly less than
 walls. The basses start a little further along the fifth row to clear the
 stage-right wall, 3.5 ft apart, and reach no deeper than the third-row cellos.
 The winds, brass, harp and percussion are where they are in the Rehearsal Room.
-The 360° photo (`public/redmond/redmond-pac-360.jpg`) is from the Facilitron
-listing; confirm redistribution rights before publishing it.
+
+The 3D view opens on the **photo-projected hall**, like the Crossroads room.
+The 360° photo is projected from its fitted tripod onto low-poly proxy
+geometry for the stage, proscenium, stage house and house, and the schematic
+deck and walls are hidden. **Hall view** in View controls switches back to the
+schematic stage. The Camera menu adds **360 photo tripod**, which looks upstage
+from the lens, and **Audience photo camera**, which reproduces the listing's
+photo of the house from the stage. Drag to look around and WASD to fly as
+usual; the photos only line up from near their cameras, and surfaces smear
+when seen at a grazing angle from elsewhere.
+
+The house is dim and low in resolution in the 360, so the listing's audience
+photo (`public/redmond/redmond-pac-house.jpg`) is projected as a second,
+perspective source. Its camera was fitted to seven points where the 360's floor
+tape crosses the pit seam (about 2 px RMS) plus feature matches on the seating
+and booth: an ultra-wide phone lens (about 105° horizontal) 5.55 ft above the
+deck, 3.25 ft upstage of the tripod, level within 0.4° and pitched 4.4° down.
+House surfaces the photo sees, and that face its camera, take its colors,
+feathered into the 360 at its frame edges; everything else keeps the 360.
+The house geometry is estimated from the photos' rays and seat sizes, so
+expect about 10% error: the house floor is 3 ft below the deck, the front
+seating block rakes up to a cross aisle about 2.5 ft above the deck, the rear
+block steps up from a 5 ft wall to 11 ft at the back wall, 26 ft past the pit
+seam, and the side walls splay out about 18° toward the back. Side galleries
+5 ft deep run along both walls about 16.5 to 20 ft above the deck, and the
+house ceiling is a flat 28 ft.
+
+Both photos (`public/redmond/redmond-pac-360.jpg` and
+`public/redmond/redmond-pac-house.jpg`) are from the Facilitron listing;
+confirm redistribution rights before publishing them.
 
 Crossroads also has a **Click Wiring** tab at `?venue=crossroads#/wiring`.
 It is a subway-style connection schematic, not a stage-position drawing:

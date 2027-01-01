@@ -1934,6 +1934,64 @@ test('Redmond High School seats the rehearsal arcs between the proscenium walls'
   }
 })
 
+test('Redmond audience photo registers the 360 floor tape and round trips its rays', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, logLevel: 'error' })
+  try {
+    const { perspectiveDirection, perspectiveUV } =
+      await server.ssrLoadModule('/src/PanoramaProjection.ts') as typeof import('../src/PanoramaProjection.ts')
+    const { redmondAudiencePhoto: photo, redmondDeckHeight, redmondHall, redmondPanorama: pano } =
+      await server.ssrLoadModule('/src/RedmondHall.ts') as typeof import('../src/RedmondHall.ts')
+    const { createRedmondHallProxy } =
+      await server.ssrLoadModule('/src/RedmondHall3D.ts') as typeof import('../src/RedmondHall3D.ts')
+
+    // Where the downstage-running tape lines and the far tape line cross the pit seam, picked in
+    // the 4096 by 2048 panorama and the 889 by 500 audience photo.
+    const landmarks = [
+      [[3600.9, 1167.8], [175, 399]], [[3692.0, 1184.9], [245, 398]], [[3806.3, 1204.5], [310, 398]],
+      [[3948.3, 1217.6], [383, 398]], [[8.7, 1224.1], [450, 399]], [[167.6, 1219.6], [518, 398]],
+      [[311.7, 1206.6], [590, 398]],
+    ]
+    const errors = landmarks.map(([[pu, pv], [u, v]]) => {
+      const ray = panoramaDirection(pu / 4096, pv / 2048, pano)
+      const s = (redmondDeckHeight - pano.y) / ray.y
+      const point = { x: pano.x + s * ray.x, y: redmondDeckHeight, z: pano.z + s * ray.z }
+      assert.ok(Math.abs(point.z - redmondHall.seamZ) < 0.5, 'the landmarks lie on the pit seam')
+      const uv = perspectiveUV(point, photo)
+      assert.ok(uv)
+      return Math.hypot(uv.u * photo.width - u, uv.v * photo.height - v)
+    })
+    assert.ok(Math.max(...errors) < 3, `each landmark registers within 3 px (${errors.map((e) => e.toFixed(1))})`)
+    assert.ok(Math.sqrt(errors.reduce((sum, e) => sum + e * e, 0) / errors.length) < 2.5, 'the fit is about 2 px RMS')
+
+    for (const [u, v] of [[0.5, 0.5], [0.02, 0.97], [0.93, 0.1], [0.3, 0.8]]) {
+      const ray = perspectiveDirection(u, v, photo)
+      assert.ok(Math.abs(Math.hypot(ray.x, ray.y, ray.z) - 1) < 1e-12)
+      const uv = perspectiveUV({ x: photo.x + 40 * ray.x, y: photo.y + 40 * ray.y, z: photo.z + 40 * ray.z }, photo)
+      assert.ok(uv && Math.abs(uv.u - u) < 1e-9 && Math.abs(uv.v - v) < 1e-9, `UV ${u},${v} should round trip`)
+    }
+    assert.ok(perspectiveDirection(0.5, 0.5, photo).z > 0.99, 'the photo faces the house')
+    assert.equal(perspectiveUV({ x: 0, y: 5, z: -80 }, photo), null, 'the stage house is behind the photo camera')
+
+    // The photo covers the raked house and booth, and the proxy gives the house its own material.
+    const booth = perspectiveUV({ x: 0, y: redmondDeckHeight + 15.6, z: redmondHall.houseRearZ }, photo)
+    assert.ok(booth && Math.abs(booth.u - 0.5) < 0.05 && booth.v > 0.4 && booth.v < 0.5, 'the booth window sits just above center')
+    const proxy = createRedmondHallProxy(0)
+    assert.deepEqual(proxy.group.children.map(({ name }) => name),
+      ['Stage from the 360 photo', 'House from the audience and 360 photos'])
+    assert.equal(proxy.photoUniforms.map, proxy.uniforms.map, 'both meshes share the panorama texture')
+    const house = proxy.group.children[1] as THREE.Mesh
+    const positions = house.geometry.getAttribute('position')
+    let seen = 0
+    for (let i = 0; i < positions.count; i++) {
+      const uv = perspectiveUV({ x: positions.getX(i), y: positions.getY(i), z: positions.getZ(i) }, photo)
+      if (uv && uv.u >= 0 && uv.u <= 1 && uv.v >= 0 && uv.v <= 1) seen++
+    }
+    assert.ok(seen > positions.count * 0.2, 'a good share of the house proxy lands inside the audience photo')
+  } finally {
+    await server.close()
+  }
+})
+
 test('venue URLs preserve old links and handle other query parameters', () => {
   assert.equal(venueFromSearch(''), 'meydenbauer')
   assert.equal(venueFromSearch('?venue=crossroads'), 'crossroads')

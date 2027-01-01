@@ -6,7 +6,10 @@ import SceneSelector, { type StageScene } from './StageScenes'
 import { crossroadsCompact, doubleBassSpace, musicianGroupSeats, musicianRowSeats, stageConductor, stringDeskChairPositions, usesArcSeating, venues, type VenueDefinition } from './Venues'
 import { applyRoomLightmapLevel, attachRoomLightmap } from './RoomLighting'
 import { aimCamera, computeFlightMovement, flightNavigationKeys, lookDragThreshold } from './FlightNavigation'
-import { createRedmondHallShell } from './RedmondHall3D'
+import { createRedmondHallProxy, createRedmondHallShell } from './RedmondHall3D'
+import { redmondAudiencePhoto, redmondPanorama } from './RedmondHall'
+import { perspectiveDirection } from './PanoramaProjection'
+import { panoramaDirection } from './CrossroadsRoom'
 import {
   ceilingColumns, ceilingZones, createCeilingSpotlight, createStageSpotlight, fohBarCenters,
   fullHouseLightIntensity, roomHeight, roomOutline, roomWallAt, stageCeilingMinimum,
@@ -3067,12 +3070,24 @@ const createAudience = (seats: VenueSeat[]) => {
   return audience
 }
 
-type ViewPreset = 'overview' | 'birds-eye' | 'rear' | 'stage' | 'conductor'
+type ViewPreset = 'overview' | 'birds-eye' | 'rear' | 'stage' | 'conductor' | 'tripod' | 'house-photo'
 const cameraPresetNames = {
   rear: 'Rear tech camera',
   stage: 'Stage camera facing center winds',
   conductor: 'Phone camera facing conductor',
 }
+// Look through the cameras that took the Redmond hall photos.
+const photoCameras = {
+  tripod: { label: '360 photo tripod', position: redmondPanorama, forward: panoramaDirection(0.5, 0.5, redmondPanorama), fov: 75 },
+  'house-photo': {
+    label: 'Audience photo camera',
+    position: redmondAudiencePhoto,
+    forward: perspectiveDirection(0.5, 0.5, redmondAudiencePhoto),
+    fov: 2 * THREE.MathUtils.radToDeg(Math.atan(redmondAudiencePhoto.height / 2 / redmondAudiencePhoto.focal)),
+  },
+}
+type HallView = 'photo' | 'schematic'
+type PhotoStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, stageScene, onSceneChange, controlsHost }: Venue3DProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -3087,6 +3102,10 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
   const sceneRef = useRef<THREE.Scene | null>(null)
   const viewPresetRef = useRef<((preset: ViewPreset) => void) | null>(null)
   const stageSceneRef = useRef<((scene: StageScene) => void) | null>(null)
+  const hallViewRef = useRef<((view: HallView) => void) | null>(null)
+  const [hallView, setHallView] = useState<HallView>('photo')
+  const [photoStatus, setPhotoStatus] = useState<PhotoStatus>('idle')
+  const hasHallPhotos = venue.id === 'redmond'
   const [viewPreset, setViewPreset] = useState<ViewPreset | 'custom'>('birds-eye')
   const [error, setError] = useState<string | null>(null)
   const [interactionError, setInteractionError] = useState<string | null>(null)
@@ -3205,6 +3224,54 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
       let currentStageScene: StageScene = 'barber'
       scene.add(stage)
 
+      // The photo-projected hall replaces the schematic deck and walls, keeping the orchestra.
+      let hallProxy: ReturnType<typeof createRedmondHallProxy> | null = null
+      let showPhotos = false
+      let effectActive = true
+      const applyHallView = () => {
+        stage.children.forEach((child) => {
+          if (child.name === 'Stage deck' || child.userData.redmondShell === true) child.visible = !showPhotos
+        })
+        if (hallProxy) hallProxy.group.visible = showPhotos
+      }
+      hallViewRef.current = (view) => {
+        if (venue.id !== 'redmond') return
+        showPhotos = view === 'photo'
+        if (showPhotos && !hallProxy) {
+          const proxy = createRedmondHallProxy(stageOffset)
+          // Photo surfaces never block seat, camera or section picking.
+          proxy.group.traverse((object) => { object.raycast = () => {} })
+          hallProxy = proxy
+          scene.add(proxy.group)
+          setPhotoStatus('loading')
+          let pending = 2
+          const load = (file: string, onTexture: (texture: THREE.Texture) => void) => new THREE.TextureLoader().load(
+            `${import.meta.env.BASE_URL}redmond/${file}`, (texture) => {
+              if (!effectActive) {
+                texture.dispose()
+                return
+              }
+              texture.colorSpace = THREE.SRGBColorSpace
+              texture.anisotropy = activeRenderer.capabilities.getMaxAnisotropy()
+              onTexture(texture)
+              pending -= 1
+              if (pending === 0) setPhotoStatus('ready')
+            }, undefined, (loadError) => {
+              if (!effectActive) return
+              console.error(`Could not load the Redmond hall photo ${file}.`, loadError)
+              setPhotoStatus('error')
+            })
+          load(redmondPanorama.file, (texture) => {
+            proxy.uniforms.map.value = texture
+            proxy.uniforms.hasMap.value = 1
+          })
+          load(redmondAudiencePhoto.file, (texture) => {
+            proxy.photoUniforms.photo.value = texture
+            proxy.photoUniforms.hasPhoto.value = 1
+          })
+        }
+        applyHallView()
+      }
       type CameraTransition = {
         startedAt: number
         fromPosition: THREE.Vector3
@@ -3282,6 +3349,7 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
           disposeObject(stage)
           stage = nextStage
           scene.add(stage)
+          applyHallView()
           highlightMaterials.clear()
           collectHighlightMaterials()
           currentStageScene = nextScene
@@ -3324,6 +3392,21 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
         )
       }
       viewPresetRef.current = (preset) => {
+        if (preset === 'tripod' || preset === 'house-photo') {
+          const { label, position, forward, fov } = photoCameras[preset]
+          const lens = new THREE.Vector3(position.x, position.y, position.z + stageOffset)
+          selectSection(null)
+          setViewPreset(preset)
+          setInteractionError(null)
+          setIsSeatView(false)
+          setCameraViewLabel(label)
+          setCameraLens(null)
+          setCameraHorizontalFov(null)
+          selectedFocalLength = null
+          controls.maxPolarAngle = Math.PI - 0.01
+          startCameraTransition(lens, lens.clone().addScaledVector(new THREE.Vector3(forward.x, forward.y, forward.z), 30), fov)
+          return
+        }
         if (preset !== 'overview' && preset !== 'birds-eye') {
           const modelName = cameraPresetNames[preset]
           let model: THREE.Object3D | undefined
@@ -3616,6 +3699,9 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
       animate()
 
       return () => {
+        effectActive = false
+        hallProxy?.uniforms.map.value?.dispose()
+        hallProxy?.photoUniforms.photo.value?.dispose()
         window.cancelAnimationFrame(frame)
         activeResizeObserver.disconnect()
         activeRenderer.domElement.removeEventListener('pointerdown', onPointerDown)
@@ -3638,6 +3724,7 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
         sceneRef.current = null
         viewPresetRef.current = null
         stageSceneRef.current = null
+        hallViewRef.current = null
       }
     } catch (caughtError) {
       console.error('Could not initialize the 3D venue.', caughtError)
@@ -3653,6 +3740,10 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
   useEffect(() => {
     stageSceneRef.current?.(stageScene)
   }, [stageScene])
+
+  useEffect(() => {
+    hallViewRef.current?.(hallView)
+  }, [hallView, venue])
 
   useEffect(() => {
     const scene = sceneRef.current
@@ -3709,7 +3800,8 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
           <select aria-label="Camera angle" value={viewPreset} onChange={(event) => {
             const preset = event.target.value
             if (preset === 'overview' || preset === 'birds-eye' || preset === 'rear'
-              || preset === 'stage' || preset === 'conductor') viewPresetRef.current?.(preset)
+              || preset === 'stage' || preset === 'conductor' || preset === 'tripod'
+              || preset === 'house-photo') viewPresetRef.current?.(preset)
           }}>
             <option value="custom" disabled>Custom / seat view</option>
             <option value="overview">Overview</option>
@@ -3719,8 +3811,19 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
               <option value="stage">Stage DJI</option>
               <option value="conductor">Conductor phone</option>
             </>}
+            {hasHallPhotos && <>
+              <option value="tripod">{photoCameras.tripod.label}</option>
+              <option value="house-photo">{photoCameras['house-photo'].label}</option>
+            </>}
           </select>
         </label>
+        {hasHallPhotos && <label title="Projected from the Facilitron listing's 360 and audience photos. Geometry is estimated.">
+          Hall view
+          <select value={hallView} onChange={(event) => setHallView(event.target.value as HallView)}>
+            <option value="photo">Photo-projected hall</option>
+            <option value="schematic">Schematic stage</option>
+          </select>
+        </label>}
         {isFullscreen && venue.pieceScenes && <SceneSelector scene={stageScene} onChange={onSceneChange} />}
         {!venue.schematic && <label className="house-light-control">
           House lights
@@ -3758,7 +3861,9 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
             {venue.id === 'rehearsal'
               ? 'Draft layout. Room dimensions and clearances are not yet confirmed.'
               : venue.id === 'redmond'
-              ? 'Draft layout. Stage dimensions are estimated from a 360° photo and are not confirmed.'
+              ? hallView === 'photo'
+                ? `Draft layout on the listing's hall photos. Stage and house dimensions are estimated from the photos and are not confirmed.${photoStatus === 'loading' ? ' Loading hall photos...' : ''}`
+                : 'Draft layout. Stage dimensions are estimated from a 360° photo and are not confirmed.'
               : 'Schematic stage only; microphone positions and heights are proposed, and venue dimensions and seating are not confirmed.'}
           </p>}
           {hoveredSection && (
@@ -3828,6 +3933,11 @@ export default function Venue3D({ venue, seats, audienceTotal, totalCapacity, st
           {interactionError && (
             <div className="venue-3d-interaction-error" role="alert">
               {interactionError}
+            </div>
+          )}
+          {hasHallPhotos && hallView === 'photo' && photoStatus === 'error' && (
+            <div className="venue-3d-interaction-error" role="alert">
+              The hall photos could not be loaded. Switch Hall view to the schematic stage, or reload to try again.
             </div>
           )}
         </>
