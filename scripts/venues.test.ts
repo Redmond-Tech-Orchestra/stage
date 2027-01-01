@@ -1899,7 +1899,7 @@ test('Redmond High School seats the rehearsal arcs between the proscenium walls'
       await server.ssrLoadModule('/src/RedmondHall.ts') as typeof import('../src/RedmondHall.ts')
     const venue = venues.redmond
     assert.deepEqual(musicianLineup(venue), musicianLineup(venues.rehearsal), 'both arc venues seat the same orchestra')
-    assert.deepEqual(venue.conductor, { x: 0, z: redmondHall.seamZ - 2 }, 'the conductor stands 2 ft behind the seam, as in the rehearsal room')
+    assert.deepEqual(venue.conductor, { x: 0, z: redmondHall.seamZ - 3 }, 'the conductor stands 3 ft upstage of the seam')
 
     // The flush outside violin desks stand in one line across the stage, facing across it.
     const outside = venue.musicianDesks.filter(({ yaw }) => Math.abs(Math.abs(yaw!) - Math.PI / 2) < 1e-9)
@@ -1911,12 +1911,13 @@ test('Redmond High School seats the rehearsal arcs between the proscenium walls'
     const offStage = plan.filter(({ centerX, centerZ, width, depth }) => [[-1, -1], [1, -1], [1, 1], [-1, 1]]
       .some(([sx, sz]) => !pointInOutline({ x: centerX + sx * width / 2, z: centerZ + sz * depth / 2 })))
     assert.deepEqual(offStage.map(({ name }) => name), [], 'everything fits on the stage outline')
-    // The fifth row's chair backs sit just inside the proscenium walls, beside their downstage faces.
+    // The fifth row's chair backs leave 6 in to the proscenium walls, beside their downstage faces.
     const wallFront = redmondHall.prosceniumZ + redmondHall.prosceniumDepth
     const fifthRow = plan.filter(({ kind, name }) => kind === 'chair' && /violins/.test(name))
-      .filter(({ centerX, width }) => Math.abs(centerX) + width / 2 > redmondHall.prosceniumHalfWidth - 0.1)
+      .filter(({ centerX, width }) => Math.abs(centerX) + width / 2 > redmondHall.prosceniumHalfWidth - 0.6)
     assert.equal(fifthRow.length, 4)
-    assert.ok(fifthRow.every(({ centerX, width }) => Math.abs(centerX) + width / 2 <= redmondHall.prosceniumHalfWidth))
+    assert.ok(fifthRow.every(({ centerX, width }) =>
+      Math.abs(redmondHall.prosceniumHalfWidth - Math.abs(centerX) - width / 2 - 0.5) < 0.01))
     assert.ok(fifthRow.some(({ centerZ, depth }) => centerZ - depth / 2 < wallFront), 'a fifth-row chair is beside the wall')
     const chairs = plan.filter(({ kind }) => kind === 'chair')
     const deepest = (name: string) => Math.min(...chairs.filter((chair) => chair.name === name).map(({ z }) => z))

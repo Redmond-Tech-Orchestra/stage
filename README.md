@@ -61,13 +61,17 @@ scaled by a 7 ft door and the lectern to a lens height of about 4.05 ft, so
 dimensions are roughly ±5%. The plan shows the 44 ft proscenium opening, its
 side walls, the wings behind them, the cyclorama and the raised pit lift. The
 header height, wing extents and house are estimates. It uses the Rehearsal
-Room's string layout and spacing. The strings' front line is the pit-lift seam,
-with the conductor 2 ft behind it, so the flush outside violin desks stand in
-one line just downstage of the proscenium. The rows step out slightly less than
-4 ft, so the fifth-row violins' chair backs sit an inch inside the proscenium
-walls. The basses start a little further along the fifth row to clear the
-stage-right wall, 3.5 ft apart, and reach no deeper than the third-row cellos.
-The winds, brass, harp and percussion are where they are in the Rehearsal Room.
+Room's string layout with tighter rows. The strings' front line is 1 ft
+upstage of the pit-lift seam, with the conductor 2 ft behind it, and the flush
+outside violin desks stand in one line across the stage. The rows step out
+slightly less than 4 ft, leaving 6 in between the fifth-row violins' chair
+backs and the proscenium walls. Rows 1 to 4 are shallower (1.5 ft for the first
+row, 1 ft for the next three), each row's center seam is one regular desk gap
+rather than a fixed aisle, and the fourth row's desks pack toward its outside
+ends with 2 ft between them. The basses step 3.5 ft so they reach no deeper
+than the third-row cellos. The winds, brass, harp and percussion sit 1.75 ft
+closer to the strings than in the Rehearsal Room, keeping the harp 1.5 ft from
+the second violins.
 The 360° photo (`public/redmond/redmond-pac-360.jpg`) is from the Facilitron
 listing; confirm redistribution rights before publishing it.
 

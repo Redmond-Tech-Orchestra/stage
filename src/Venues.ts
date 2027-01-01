@@ -108,6 +108,10 @@ type ArcLayout = {
   front: number
   conductor: { x: number; z: number }
   arcs: RehearsalArc[]
+  // A fixed center aisle on each row, or undefined to make the center seam one regular desk gap.
+  centerAisle?: number
+  // Per-row caps on the gap between desks, packing a row's desks toward its outside ends.
+  rowMaxDeskGap?: (number | undefined)[]
   bassAlong: number[]
   // Shifts the winds, brass, harp and percussion from their rehearsal-room positions.
   ahead: number
@@ -128,15 +132,18 @@ const rehearsalArcAlong = (layout: ArcLayout, arc: RehearsalArc, side: -1 | 1, a
 // spread evenly along the row toward the center line, up to a comfortable maximum gap.
 const rehearsalFlushEdge = 0.375
 const rehearsalMaxDeskGap = 3
-const rehearsalCenterAisle = 1.5
 const rehearsalDeskHalfWidth = (players: DeskPlayers['players']) => (players === 2 ? 1.4 : 0) + 0.725
 const rehearsalDeskArc = (layout: ArcLayout, arc: RehearsalArc, left: RehearsalDesk[], right: RehearsalDesk[]): MusicianDesk[] =>
   ([[-1, left], [1, right]] as const).flatMap(([side, desks]) => {
     const halves = desks.map(([, players = 2]) => rehearsalDeskHalfWidth(players))
     // Distances below are measured along the row from the front edge.
-    const available = rehearsalArcCenter(arc) + arc.across * Math.PI / 2 - rehearsalCenterAisle - rehearsalFlushEdge
+    const toCenter = rehearsalArcCenter(arc) + arc.across * Math.PI / 2 - rehearsalFlushEdge
     const occupied = halves.reduce((total, half) => total + 2 * half, 0)
-    const gap = desks.length > 1 ? Math.min(rehearsalMaxDeskGap, (available - occupied) / (desks.length - 1)) : 0
+    const maxGap = layout.rowMaxDeskGap?.[layout.arcs.indexOf(arc)] ?? rehearsalMaxDeskGap
+    const gap = layout.centerAisle === undefined
+      // Half a gap on each side of the center line makes the center seam one regular desk gap.
+      ? Math.min(maxGap, (toCenter - occupied) / (desks.length - 0.5))
+      : desks.length > 1 ? Math.min(maxGap, (toCenter - layout.centerAisle - occupied) / (desks.length - 1)) : 0
     let along = rehearsalFlushEdge - gap
     return desks.map(([section, players = 2, tentative], index): MusicianDesk => {
       along += gap + (index > 0 ? halves[index - 1] : 0) + halves[index]
@@ -215,6 +222,7 @@ const rehearsalLayout: ArcLayout = {
   front: rehearsalFront,
   conductor: { x: 0, z: rehearsalFront - 2 },
   arcs: rehearsalStringArcs,
+  centerAisle: 1.5,
   bassAlong: [7.25, 11, 14.75, 18.5],
   ahead: 0,
 }
@@ -232,24 +240,34 @@ const redmondFloor = {
   height: redmondDeckHeight,
   z: (redmondStageBounds.minZ + redmondStageBounds.maxZ) / 2,
 }
-// Redmond uses the rehearsal room's layout. The strings' front line is the pit-lift seam, with the
-// conductor 2 ft behind it, so the flush outside desks stand in line just downstage of the
-// proscenium. The rows step out a little less, so the fifth row's chair backs meet the proscenium walls.
-export const redmondFront = redmondHall.seamZ
+// Redmond uses the rehearsal room's layout with tighter rows. The strings' front line is 1 ft
+// upstage of the pit-lift seam, with the conductor 2 ft behind it, so the flush outside violin desks
+// stand in one line. The rows step out a little less than 4 ft, leaving 6 in between the fifth-row
+// violins' chair backs and the proscenium walls.
+export const redmondFront = redmondHall.seamZ - 1
 export const redmondConductor = { x: 0, z: redmondFront - 2 }
-// A flush desk's chair backs sit this far outside its row. An inch more keeps them off the wall.
-const redmondChairBack = 0.72 + 1 / 12
-const redmondOuterAcross = redmondHall.prosceniumHalfWidth - redmondChairBack
-export const redmondStringArcs: RehearsalArc[] = [0, 1, 2, 3, 4]
-  .map((index) => ({ across: 5.5 + index * (redmondOuterAcross - 5.5) / 4, deep: 9.5 + index * 4.5 }))
+// A flush desk's chair backs sit this far outside its row.
+const redmondChairBack = 0.72
+const redmondWallClearance = 0.5
+const redmondOuterAcross = redmondHall.prosceniumHalfWidth - redmondChairBack - redmondWallClearance
+// Rows 1 to 4 are shallower than the rehearsal room's, bringing the inner strings closer to the
+// conductor and turned more toward them: 1.5 ft for the first row and 1 ft for the next three.
+const redmondRowPullIn = [1.5, 1, 1, 1, 0]
+export const redmondStringArcs: RehearsalArc[] = [0, 1, 2, 3, 4].map((index) => ({
+  across: 5.5 + index * (redmondOuterAcross - 5.5) / 4,
+  deep: 9.5 + index * 4.5 - redmondRowPullIn[index],
+}))
 const redmondLayout: ArcLayout = {
   front: redmondFront,
   conductor: redmondConductor,
   arcs: redmondStringArcs,
-  // The basses start a little further along than in the rehearsal room to clear the stage-right
-  // proscenium wall, and step 3.5 ft so they reach no deeper than the third-row cellos.
-  bassAlong: [8, 11.5, 15, 18.5],
-  ahead: redmondFront - rehearsalFront,
+  // The fourth row's desks pack toward its outside ends, so its inner violins stop short of the flutes.
+  rowMaxDeskGap: [undefined, undefined, undefined, 2],
+  // The basses step 3.5 ft so they reach no deeper than the third-row cellos.
+  bassAlong: [7.25, 10.75, 14.25, 17.75],
+  // The tighter rows let the winds, brass, harp and percussion sit 1.75 ft closer to the strings'
+  // front line than in the rehearsal room, keeping the harp 1.5 ft from the second violins.
+  ahead: redmondFront - rehearsalFront + 1.75,
 }
 
 export const venues: Record<VenueId, VenueDefinition> = {
